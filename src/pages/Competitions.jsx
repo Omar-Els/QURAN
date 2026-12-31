@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Tabs, Tab, Badge, ProgressBar } from 'react-bootstrap';
 import { motion } from 'framer-motion';
@@ -8,9 +9,14 @@ import {
   saveCompetition,
   deleteCompetition,
 } from '../services/firestoreService';
+import { getEffectiveRole } from '../features/auth/authSlice';
 
 const Competitions = () => {
   const { t } = useTranslation();
+  const authState = useSelector((state) => state.auth);
+  const { user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
+  const canManage = effectiveRole === 'admin' || effectiveRole === 'teacher';
 
   const [students, setStudents] = useState([]);
   const [competitions, setCompetitions] = useState([]);
@@ -214,6 +220,9 @@ const Competitions = () => {
           participants: selectedParticipants,
           questions: formData.questions,
           results: [],
+          createdBy: user?.id || '',
+          createdByName: user?.name || '',
+          teacherId: effectiveRole === 'teacher' ? user?.id || '' : '',
         };
 
         await saveCompetition(newCompetition);
@@ -266,10 +275,12 @@ const Competitions = () => {
       <motion.div>
         <div className="d-flex justify-content-between align-items-center mb-4">
           <h2>{t('nav.competitions')}</h2>
-          <Button variant="primary" onClick={handleShowAddModal}>
-            <i className="bi bi-plus-circle me-2"></i>
-            {t('competitions.createCompetition')}
-          </Button>
+          {canManage && (
+            <Button variant="primary" onClick={handleShowAddModal}>
+              <i className="bi bi-plus-circle me-2"></i>
+              {t('competitions.createCompetition')}
+            </Button>
+          )}
         </div>
 
         <Row className="g-4">
@@ -395,36 +406,38 @@ const Competitions = () => {
                     </div>
 
                     <div className="mt-auto">
-                      <div className="d-flex justify-content-between">
-                        <div>
-                          <Button
-                            variant="outline-primary"
-                            size="sm"
-                            className="me-2 btn-icon"
-                            onClick={() => handleShowEditModal(competition)}
-                          >
-                            <i className="bi bi-pencil"></i>
-                          </Button>
+                      {canManage && (
+                        <div className="d-flex justify-content-between">
+                          <div>
+                            <Button
+                              variant="outline-primary"
+                              size="sm"
+                              className="me-2 btn-icon"
+                              onClick={() => handleShowEditModal(competition)}
+                            >
+                              <i className="bi bi-pencil"></i>
+                            </Button>
+
+                            <Button
+                              variant="outline-danger"
+                              size="sm"
+                              className="btn-icon"
+                              onClick={() => handleDelete(competition.id)}
+                            >
+                              <i className="bi bi-trash"></i>
+                            </Button>
+                          </div>
 
                           <Button
-                            variant="outline-danger"
-                            size="sm"
+                            variant="primary"
                             className="btn-icon"
-                            onClick={() => handleDelete(competition.id)}
+                            onClick={() => handleStartCompetition(competition)}
                           >
-                            <i className="bi bi-trash"></i>
+                            <i className="bi bi-play-fill me-1"></i>
+                            {t('start')}
                           </Button>
                         </div>
-
-                        <Button
-                          variant="primary"
-                          className="btn-icon"
-                          onClick={() => handleStartCompetition(competition)}
-                        >
-                          <i className="bi bi-play-fill me-1"></i>
-                          {t('start')}
-                        </Button>
-                      </div>
+                      )}
                     </div>
                   </Card.Body>
                 </Card>
@@ -439,9 +452,11 @@ const Competitions = () => {
               <Card.Body>
                 <i className="bi bi-trophy fs-1 text-muted"></i>
                 <p className="mt-3">{t('common.noData')}</p>
-                <Button variant="primary" onClick={handleShowAddModal}>
-                  {t('competitions.createCompetition')}
-                </Button>
+                {canManage && (
+                  <Button variant="primary" onClick={handleShowAddModal}>
+                    {t('competitions.createCompetition')}
+                  </Button>
+                )}
               </Card.Body>
             </Card>
           </Col>

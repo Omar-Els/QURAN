@@ -1,7 +1,20 @@
-import { useEffect, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useEffect, useState, useMemo } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { Container, Row, Col, Card, Button, Table } from 'react-bootstrap';
+import {
+  Container,
+  Row,
+  Col,
+  Card,
+  Button,
+  Table,
+  Badge,
+  ProgressBar,
+  Form,
+  Alert,
+  ButtonGroup,
+  Spinner,
+} from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
@@ -10,29 +23,42 @@ import {
   GradientText,
   HoverElement,
   ParticleEffect,
-  FloatingElement
+  FloatingElement,
 } from '../components/animations/AnimationUtils';
-import { getStudents, getSessions, getReviews } from '../services/firestoreService';
+import {
+  getTeachers,
+  getStudents,
+  getSessions,
+  getReviews,
+  getCompetitions,
+  getStudentByUser,
+  getStudentDetails,
+} from '../services/firestoreService';
+import { getEffectiveRole, setViewMode } from '../features/auth/authSlice';
+
+const ROLE_META = {
+  admin: { title: 'لوحة تحكم المدير', badge: 'مدير النظام', variant: 'danger', icon: 'bi-shield-lock-fill' },
+  teacher: { title: 'لوحة تحكم المحفظ', badge: 'محفظ قرآن كريم', variant: 'success', icon: 'bi-person-badge-fill' },
+  student: { title: 'بوابة الطالب', badge: 'طالب تحفيظ', variant: 'info', icon: 'bi-mortarboard-fill' },
+};
 
 const Dashboard = () => {
   const { t } = useTranslation();
-  const { user } = useSelector((state) => state.auth);
+  const dispatch = useDispatch();
+  const authState = useSelector((state) => state.auth);
+  const { user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
+  const isRealAdmin = user?.role === 'admin';
 
-  const [stats, setStats] = useState({
-    totalStudents: 0,
-    todaySessions: 0,
-    upcomingSessions: 0,
-    completedSessions: 0,
-    totalQuranParts: 0,
-    averageAge: 0,
-    studentsProgress: 0,
-    activeStudents: 0,
-  });
-
-  const [recentActivity, setRecentActivity] = useState([]);
-  const [todaySessions, setTodaySessions] = useState([]);
-
-  // دالة لتحديث الوقت الحي
+  const [loading, setLoading] = useState(true);
+  const [teachers, setTeachers] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
+  const [studentProfile, setStudentProfile] = useState(null);
+  const [studentExtraDetails, setStudentExtraDetails] = useState(null);
+  const [selectedTeacherFilter, setSelectedTeacherFilter] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
@@ -46,879 +72,1135 @@ const Dashboard = () => {
     let active = true;
 
     const loadDashboardData = async () => {
+      setLoading(true);
       try {
-        const [students, savedSessions, reviews] = await Promise.all([
+        const [teachersList, studentsList, savedSessions, savedReviews, savedCompetitions] = await Promise.all([
+          getTeachers(),
           getStudents(),
           getSessions(),
           getReviews(),
+          getCompetitions(),
         ]);
 
         if (!active) return;
 
-        const today = new Date();
-        const todayStr = today.toISOString().split('T')[0];
+        setTeachers(teachersList);
+        setStudents(studentsList);
+        setSessions(savedSessions);
+        setReviews(savedReviews);
+        setCompetitions(savedCompetitions);
 
-        // Resolve student objects onto saved Firestore sessions
-        const normalizedSessions = savedSessions.map((s) => {
-          const studentObj =
-            students.find((st) => String(st.id) === String(s.studentId || s.student?.id)) ||
-            s.student || { id: s.studentId || '', name: 'طالب' };
-          const sessionDate = new Date(s.date);
-          return {
-            ...s,
-            student: studentObj,
-            time:
-              s.time ||
-              (!Number.isNaN(sessionDate.getTime())
-                ? sessionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
-                : '-'),
-          };
-        });
-
-        const todaySessionsList = normalizedSessions.filter(
-          (s) => typeof s.date === 'string' && s.date.startsWith(todayStr)
-        );
-        setTodaySessions(todaySessionsList);
-
-        // Build real recent activity feed from Firestore data
-        const activities = [];
-
-        students.slice(0, 5).forEach((student) => {
-          activities.push({
-            id: `student-${student.id}`,
-            type: 'student',
-            date: student.createdAt || new Date().toISOString(),
-            description: `تمت إضافة طالب جديد: ${student.name}`,
-          });
-        });
-
-        normalizedSessions.slice(0, 5).forEach((session) => {
-          activities.push({
-            id: `session-${session.id}`,
-            type: 'session',
-            date: session.date || new Date().toISOString(),
-            description:
-              session.status === 'completed'
-                ? `اكتملت جلسة مع ${session.student.name}`
-                : `جلسة مجدولة مع ${session.student.name}`,
-          });
-        });
-
-        reviews.slice(0, 5).forEach((review) => {
-          activities.push({
-            id: `review-${review.id}`,
-            type: 'review',
-            date: review.date || new Date().toISOString(),
-            description: `تمت مراجعة سورة ${review.surahName || review.surah?.name || ''} (الآيات ${review.fromVerse}-${review.toVerse})`,
-          });
-        });
-
-        activities.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-        const todaySessionsCount = todaySessionsList.filter((s) => s.status === 'upcoming').length;
-        const upcomingSessionsCount = normalizedSessions.filter(
-          (s) => !(typeof s.date === 'string' && s.date.startsWith(todayStr)) && s.status === 'upcoming'
-        ).length;
-        const completedSessionsCount = normalizedSessions.filter((s) => s.status === 'completed').length;
-
-        const totalQuranParts = students.reduce((total, student) => {
-          return total + (Number(student.memorizedParts) || 0);
-        }, 0);
-
-        let totalAge = 0;
-        let studentsWithAge = 0;
-        students.forEach((student) => {
-          if (student.age) {
-            totalAge += parseInt(student.age, 10);
-            studentsWithAge++;
+        if (effectiveRole === 'student') {
+          let linked = await getStudentByUser(user);
+          if (!linked && isRealAdmin && studentsList.length > 0) {
+            linked = studentsList[0];
           }
-        });
-        const averageAge = studentsWithAge > 0 ? Math.round(totalAge / studentsWithAge) : 0;
-
-        const totalPossibleParts = students.length * 30;
-        const studentsProgress =
-          totalPossibleParts > 0 ? Math.round((totalQuranParts / totalPossibleParts) * 100) : 0;
-
-        const activeStudentIds = new Set();
-        const now = new Date();
-        const oneWeekFromNow = new Date();
-        oneWeekFromNow.setDate(now.getDate() + 7);
-        normalizedSessions.forEach((session) => {
-          const sessionDate = new Date(session.date);
-          if (sessionDate >= now && sessionDate <= oneWeekFromNow && session.student?.id) {
-            activeStudentIds.add(session.student.id);
+          if (active) {
+            setStudentProfile(linked || null);
           }
-        });
-
-        setStats({
-          totalStudents: students.length,
-          todaySessions: todaySessionsCount,
-          upcomingSessions: upcomingSessionsCount,
-          completedSessions: completedSessionsCount,
-          totalQuranParts,
-          averageAge,
-          studentsProgress,
-          activeStudents: activeStudentIds.size || students.length,
-        });
-
-        setRecentActivity(activities.slice(0, 8));
+          if (linked?.id) {
+            const extra = await getStudentDetails(linked.id);
+            if (active) setStudentExtraDetails(extra);
+          } else if (active) {
+            setStudentExtraDetails(null);
+          }
+        }
       } catch (error) {
         console.error('Error loading dashboard data from Firestore:', error);
+      } finally {
+        if (active) setLoading(false);
       }
     };
 
     loadDashboardData();
-    return () => { active = false; };
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [user, effectiveRole, isRealAdmin]);
+
+  // Scoped datasets depending on role (admin sees all; teacher sees own students or preview fallback)
+  const scopedData = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    const normalizedSessions = sessions.map((s) => {
+      const studentObj =
+        students.find((st) => String(st.id) === String(s.studentId || s.student?.id)) ||
+        s.student || { id: s.studentId || '', name: 'طالب' };
+      const sessionDate = new Date(s.date);
+      return {
+        ...s,
+        student: studentObj,
+        time:
+          s.time ||
+          (!Number.isNaN(sessionDate.getTime())
+            ? sessionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+            : '-'),
+      };
+    });
+
+    const isTeacherPreviewFallback =
+      effectiveRole === 'teacher' &&
+      isRealAdmin &&
+      !students.some((s) => String(s.teacherId) === String(user?.id));
+
+    const visibleStudents =
+      effectiveRole === 'teacher' && !isTeacherPreviewFallback
+        ? students.filter((s) => String(s.teacherId) === String(user?.id))
+        : students;
+
+    const visibleStudentIds = new Set(visibleStudents.map((s) => String(s.id)));
+
+    const visibleSessions =
+      effectiveRole === 'teacher' && !isTeacherPreviewFallback
+        ? normalizedSessions.filter(
+            (s) =>
+              String(s.teacherId) === String(user?.id) ||
+              visibleStudentIds.has(String(s.studentId || s.student?.id))
+          )
+        : normalizedSessions;
+
+    const visibleReviews =
+      effectiveRole === 'teacher' && !isTeacherPreviewFallback
+        ? reviews.filter(
+            (r) => String(r.teacherId) === String(user?.id) || String(r.userId) === String(user?.id)
+          )
+        : reviews;
+
+    const todaySessionsList = visibleSessions.filter(
+      (s) => typeof s.date === 'string' && s.date.startsWith(todayStr)
+    );
+
+    const todaySessionsCount = todaySessionsList.filter((s) => s.status !== 'completed').length;
+    const upcomingSessionsCount = visibleSessions.filter(
+      (s) => !(typeof s.date === 'string' && s.date.startsWith(todayStr)) && s.status !== 'completed'
+    ).length;
+    const completedSessionsCount = visibleSessions.filter((s) => s.status === 'completed').length;
+
+    const totalQuranParts = visibleStudents.reduce(
+      (total, student) => total + (Number(student.memorizedParts) || 0),
+      0
+    );
+
+    const totalPossibleParts = visibleStudents.length * 30;
+    const studentsProgress =
+      totalPossibleParts > 0 ? Math.round((totalQuranParts / totalPossibleParts) * 100) : 0;
+
+    // Recent activity feed
+    const activities = [];
+    visibleStudents.slice(0, 5).forEach((student) => {
+      activities.push({
+        id: `student-${student.id}`,
+        type: 'student',
+        date: student.createdAt || new Date().toISOString(),
+        description: `الطالب ${student.name}${student.teacherName ? ` (المحفظ: ${student.teacherName})` : ''}`,
+      });
+    });
+
+    visibleSessions.slice(0, 5).forEach((session) => {
+      activities.push({
+        id: `session-${session.id}`,
+        type: 'session',
+        date: session.date || new Date().toISOString(),
+        description:
+          session.status === 'completed'
+            ? `اكتملت جلسة مع ${session.student.name}`
+            : `جلسة مجدولة مع ${session.student.name}`,
+      });
+    });
+
+    visibleReviews.slice(0, 5).forEach((review) => {
+      activities.push({
+        id: `review-${review.id}`,
+        type: 'review',
+        date: review.date || new Date().toISOString(),
+        description: `مراجعة سورة ${review.surahName || review.surah?.name || ''} (الآيات ${review.fromVerse}-${review.toVerse})`,
+      });
+    });
+
+    activities.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    // Per-teacher performance breakdown (for Admin Dashboard)
+    const teacherRows = teachers.map((teacher) => {
+      const tStudents = students.filter((s) => String(s.teacherId) === String(teacher.id));
+      const tStudentIds = new Set(tStudents.map((s) => String(s.id)));
+      const tSessions = normalizedSessions.filter(
+        (s) =>
+          String(s.teacherId) === String(teacher.id) ||
+          tStudentIds.has(String(s.studentId || s.student?.id))
+      );
+      const tParts = tStudents.reduce((acc, s) => acc + (Number(s.memorizedParts) || 0), 0);
+      const tAvgProgress =
+        tStudents.length > 0 ? Math.round((tParts / (tStudents.length * 30)) * 100) : 0;
+
+      return {
+        ...teacher,
+        studentsCount: tStudents.length,
+        totalParts: tParts,
+        avgProgress: tAvgProgress,
+        sessionsCount: tSessions.length,
+        completedSessions: tSessions.filter((s) => s.status === 'completed').length,
+      };
+    });
+
+    return {
+      isTeacherPreviewFallback,
+      visibleStudents,
+      visibleSessions,
+      todaySessionsList,
+      recentActivity: activities.slice(0, 8),
+      teacherRows,
+      stats: {
+        totalTeachers: teachers.length,
+        totalStudents: visibleStudents.length,
+        unassignedStudents: students.filter((s) => !s.teacherId).length,
+        todaySessions: todaySessionsCount,
+        upcomingSessions: upcomingSessionsCount,
+        completedSessions: completedSessionsCount,
+        totalQuranParts,
+        studentsProgress,
+        totalReviews: visibleReviews.length,
+      },
+    };
+  }, [teachers, students, sessions, reviews, effectiveRole, isRealAdmin, user?.id]);
+
+  // Admin students table filtered by teacher dropdown
+  const adminFilteredStudents = useMemo(() => {
+    if (selectedTeacherFilter === 'all') return students;
+    if (selectedTeacherFilter === 'unassigned') return students.filter((s) => !s.teacherId);
+    return students.filter((s) => String(s.teacherId) === String(selectedTeacherFilter));
+  }, [students, selectedTeacherFilter]);
+
+  const roleMeta = ROLE_META[effectiveRole] || ROLE_META.student;
+
+  const handleSwitchMode = (mode) => {
+    dispatch(setViewMode(mode === 'admin' ? null : mode));
+  };
+
+  // Student Portal Derived Data
+  const studentPortalData = useMemo(() => {
+    if (effectiveRole !== 'student') return null;
+
+    const stId = studentProfile ? String(studentProfile.id) : null;
+    const assignedTeacher =
+      teachers.find((t) => String(t.id) === String(studentProfile?.teacherId || user?.teacherId)) || null;
+
+    const mySessions = stId
+      ? sessions
+          .filter((s) => String(s.studentId || s.student?.id) === stId)
+          .sort((a, b) => new Date(b.date) - new Date(a.date))
+      : [];
+
+    const myCompetitions = stId
+      ? competitions.filter(
+          (c) =>
+            Array.isArray(c.participants) &&
+            c.participants.some((p) => String(typeof p === 'object' && p !== null ? p.id : p) === stId)
+        )
+      : [];
+
+    const myReviews = reviews.filter((r) => String(r.userId) === String(user?.id));
+
+    const memorizedParts = Number(studentProfile?.memorizedParts) || 0;
+    const progressPct = Math.min(100, Math.round((memorizedParts / 30) * 100));
+
+    const attendanceRecords = studentExtraDetails?.attendance || [];
+    const presentCount = attendanceRecords.filter((a) => a.status === 'حاضر' || a.status === 'present').length;
+    const attendanceRate =
+      attendanceRecords.length > 0 ? Math.round((presentCount / attendanceRecords.length) * 100) : 100;
+
+    return {
+      assignedTeacher,
+      mySessions,
+      myCompetitions,
+      myReviews,
+      memorizedParts,
+      progressPct,
+      attendanceRate,
+      strengths: studentExtraDetails?.strengths || [],
+      weaknesses: studentExtraDetails?.weaknesses || [],
+    };
+  }, [effectiveRole, studentProfile, teachers, sessions, competitions, reviews, studentExtraDetails, user]);
 
   return (
     <Container fluid>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5 }}
-      >
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.45 }}>
         <ParticleEffect
-          count={8}
-          color="rgba(76, 175, 80, 0.2)"
+          count={6}
+          color="rgba(76, 175, 80, 0.18)"
           style={{ position: 'absolute', pointerEvents: 'none' }}
         />
 
+        {/* Top Header + Mode Switcher for Admin */}
         <FadeIn>
-          <Row className="mb-4 align-items-center">
-            <Col md={8}>
-              <GradientText element="h2" className="mb-2 display-5">
+          <Row className="mb-4 align-items-center g-3">
+            <Col lg={7}>
+              <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
+                <Badge bg={roleMeta.variant} className="px-3 py-2">
+                  <i className={`bi ${roleMeta.icon} me-1`}></i>
+                  {roleMeta.title}
+                </Badge>
+                {isRealAdmin && effectiveRole !== 'admin' && (
+                  <Badge bg="warning" text="dark" className="px-3 py-2">
+                    <i className="bi bi-eye me-1"></i>
+                    وضع المعاينة
+                  </Badge>
+                )}
+              </div>
+              <GradientText element="h2" className="mb-2 display-6">
                 {t('dashboard.welcome')} {user?.name || ''}
               </GradientText>
-              <p className="text-muted">
+              <p className="text-muted mb-0">
                 <i className="bi bi-calendar-check me-2 text-success"></i>
-                {currentTime.toLocaleDateString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                {currentTime.toLocaleDateString('ar-SA', {
+                  weekday: 'long',
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
                 <span className="mx-3">|</span>
                 <i className="bi bi-clock me-2 text-success"></i>
-                <motion.span
-                  id="live-time"
-                  animate={{
-                    color: ['#6c757d', '#4caf50', '#6c757d'],
-                    transition: { duration: 2, repeat: Infinity }
-                  }}
-                >
-                  {currentTime.toLocaleTimeString('ar-SA')}
-                </motion.span>
+                <span>{currentTime.toLocaleTimeString('ar-SA')}</span>
               </p>
             </Col>
-            <Col md={4} className="text-md-end">
+
+            <Col lg={5} className="text-lg-end">
+              {isRealAdmin && (
+                <div className="mb-2">
+                  <small className="text-muted d-block mb-1">تبديل الوضع السريع:</small>
+                  <ButtonGroup size="sm">
+                    <Button
+                      variant={effectiveRole === 'admin' ? 'danger' : 'outline-danger'}
+                      onClick={() => handleSwitchMode('admin')}
+                    >
+                      <i className="bi bi-shield-lock me-1"></i>
+                      المدير
+                    </Button>
+                    <Button
+                      variant={effectiveRole === 'teacher' ? 'success' : 'outline-success'}
+                      onClick={() => handleSwitchMode('teacher')}
+                    >
+                      <i className="bi bi-person-badge me-1"></i>
+                      المحفظ
+                    </Button>
+                    <Button
+                      variant={effectiveRole === 'student' ? 'info' : 'outline-info'}
+                      onClick={() => handleSwitchMode('student')}
+                    >
+                      <i className="bi bi-mortarboard me-1"></i>
+                      الطالب
+                    </Button>
+                  </ButtonGroup>
+                </div>
+              )}
+
               {user && (
-                <motion.div
-                  className="d-inline-flex align-items-center p-2 rounded-3"
+                <div
+                  className="d-inline-flex align-items-center p-2 px-3 rounded-3 mt-1"
                   style={{
-                    background: 'linear-gradient(145deg, rgba(76, 175, 80, 0.1), rgba(33, 37, 41, 0.2))',
-                    backdropFilter: 'blur(5px)',
-                    border: '1px solid rgba(76, 175, 80, 0.2)'
-                  }}
-                  whileHover={{
-                    scale: 1.05,
-                    boxShadow: "0 5px 15px rgba(76, 175, 80, 0.3)",
-                    background: 'linear-gradient(145deg, rgba(76, 175, 80, 0.2), rgba(33, 37, 41, 0.3))'
-                  }}
-                  whileTap={{ scale: 0.98 }}
-                  animate={{
-                    boxShadow: [
-                      "0 0 0 rgba(76, 175, 80, 0)",
-                      "0 0 10px rgba(76, 175, 80, 0.3)",
-                      "0 0 0 rgba(76, 175, 80, 0)"
-                    ],
-                    transition: { duration: 2, repeat: Infinity }
+                    background: 'linear-gradient(145deg, rgba(76, 175, 80, 0.12), rgba(33, 37, 41, 0.15))',
+                    border: '1px solid rgba(76, 175, 80, 0.25)',
                   }}
                 >
-                  <motion.div
-                    className="me-3"
-                    whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
-                  >
+                  <div className="me-3">
                     {user.profileImage ? (
-                      <motion.img
+                      <img
                         src={user.profileImage}
                         alt={user.name}
                         className="rounded-circle"
-                        style={{
-                          width: '50px',
-                          height: '50px',
-                          objectFit: 'cover',
-                          border: '2px solid rgba(76, 175, 80, 0.5)'
-                        }}
-                        whileHover={{
-                          border: '2px solid rgba(76, 175, 80, 1)',
-                          boxShadow: "0 0 10px rgba(76, 175, 80, 0.5)"
-                        }}
+                        style={{ width: '44px', height: '44px', objectFit: 'cover' }}
                       />
                     ) : (
-                      <motion.div
+                      <div
                         className="rounded-circle d-flex align-items-center justify-content-center text-white"
                         style={{
-                          width: '50px',
-                          height: '50px',
-                          background: 'linear-gradient(145deg, #4caf50, #1e7b3a)'
-                        }}
-                        whileHover={{
-                          boxShadow: "0 0 10px rgba(76, 175, 80, 0.5)"
+                          width: '44px',
+                          height: '44px',
+                          background: 'linear-gradient(145deg, #4caf50, #1e7b3a)',
                         }}
                       >
-                        <motion.i
-                          className="bi bi-person-fill fs-3"
-                          animate={{
-                            scale: [1, 1.1, 1],
-                            transition: { duration: 2, repeat: Infinity }
-                          }}
-                        ></motion.i>
-                      </motion.div>
+                        <i className="bi bi-person-fill fs-4"></i>
+                      </div>
                     )}
-                  </motion.div>
-                  <motion.div
-                    className="text-start"
-                    whileHover={{ y: -2 }}
-                  >
-                    <h6 className="mb-0 fw-bold text-body">
-                      {user.name}
-                    </h6>
-                    <motion.small
-                      className="text-success"
-                      whileHover={{ fontWeight: 'bold' }}
-                    >
-                      {user.role === 'admin' ? 'مدير النظام' : 'مستخدم'}
-                    </motion.small>
-                  </motion.div>
-                </motion.div>
+                  </div>
+                  <div className="text-start">
+                    <h6 className="mb-0 fw-bold text-body">{user.name}</h6>
+                    <small className="text-success">{roleMeta.badge}</small>
+                  </div>
+                </div>
               )}
             </Col>
           </Row>
         </FadeIn>
 
-        <Row className="g-4 mb-5">
-          <Col md={6} lg={3}>
-            <FadeInUp delay={0.1}>
-              <HoverElement>
-                <Card className="dashboard-card h-100 bg-primary text-white shadow">
-                  <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
-                    <FloatingElement>
-                      <motion.i
-                        className="bi bi-people-fill fs-1 mb-2"
-                        whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
-                      ></motion.i>
-                    </FloatingElement>
-                    <Card.Title className="fs-5 text-center">{t('dashboard.totalStudents')}</Card.Title>
-                    <Card.Text className="fs-1 fw-bold">{stats.totalStudents}</Card.Text>
-                    <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                      <Button as={Link} to="/students" variant="outline-light" size="sm">
-                        {t('nav.students')}
+        {loading ? (
+          <div className="text-center py-5">
+            <Spinner animation="border" variant="success" />
+            <p className="text-muted mt-3">جاري تحميل بيانات لوحة التحكم...</p>
+          </div>
+        ) : effectiveRole === 'student' ? (
+          /* ================= STUDENT PORTAL VIEW ================= */
+          <>
+            {isRealAdmin && (
+              <Alert variant="info" className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                  <i className="bi bi-info-circle me-2"></i>
+                  أنت تعاين <strong>بوابة الطالب</strong> بصفتك مدير النظام
+                  {studentProfile ? ` (عرض تجريبي لملف الطالب: ${studentProfile.name})` : ''}.
+                </span>
+                <Button size="sm" variant="outline-danger" onClick={() => handleSwitchMode('admin')}>
+                  العودة لوضع المدير
+                </Button>
+              </Alert>
+            )}
+
+            {/* Student Hero Profile Summary */}
+            <Card className="dashboard-card shadow-sm border-0 mb-4">
+              <Card.Body className="p-4">
+                <Row className="align-items-center g-3">
+                  <Col md={8}>
+                    <h4 className="fw-bold mb-2">
+                      <i className="bi bi-mortarboard-fill text-info me-2"></i>
+                      {studentProfile?.name || user?.name}
+                    </h4>
+                    <div className="d-flex flex-wrap gap-2 mb-3">
+                      <Badge bg="primary">المستوى: {studentProfile?.level || 'مبتدئ'}</Badge>
+                      <Badge bg="success">
+                        <i className="bi bi-person-badge me-1"></i>
+                        المحفظ المسؤول:{' '}
+                        {studentPortalData?.assignedTeacher?.name ||
+                          studentProfile?.teacherName ||
+                          user?.teacherName ||
+                          'لم يتم التعيين بعد'}
+                      </Badge>
+                      {studentProfile?.joinDate && (
+                        <Badge bg="secondary">تاريخ الانضمام: {studentProfile.joinDate}</Badge>
+                      )}
+                    </div>
+                    <div className="mb-1 d-flex justify-content-between small">
+                      <span>التقدم في حفظ القرآن الكريم</span>
+                      <span className="fw-bold text-success">
+                        {studentPortalData?.memorizedParts || 0} / 30 جزء ({studentPortalData?.progressPct || 0}%)
+                      </span>
+                    </div>
+                    <ProgressBar
+                      now={studentPortalData?.progressPct || 0}
+                      variant="success"
+                      animated
+                      style={{ height: '12px' }}
+                    />
+                  </Col>
+                  <Col md={4} className="text-md-end">
+                    <div className="d-flex flex-wrap justify-content-md-end gap-2">
+                      <Button as={Link} to="/review" variant="success" size="sm">
+                        <i className="bi bi-journal-check me-1"></i>
+                        تسجيل مراجعة
                       </Button>
-                    </motion.div>
+                      <Button as={Link} to="/competitions" variant="outline-primary" size="sm">
+                        <i className="bi bi-trophy me-1"></i>
+                        المسابقات
+                      </Button>
+                      <Button as={Link} to="/settings" variant="outline-secondary" size="sm">
+                        <i className="bi bi-gear me-1"></i>
+                        الإعدادات
+                      </Button>
+                    </div>
+                  </Col>
+                </Row>
+              </Card.Body>
+            </Card>
+
+            {/* Student KPI Cards */}
+            <Row className="g-4 mb-4">
+              <Col sm={6} lg={3}>
+                <Card className="dashboard-card h-100 bg-success text-white shadow-sm border-0">
+                  <Card.Body className="text-center p-4">
+                    <i className="bi bi-book-half fs-1 mb-2 d-block"></i>
+                    <Card.Title className="fs-6">الأجزاء المحفوظة</Card.Title>
+                    <Card.Text className="fs-1 fw-bold mb-0">{studentPortalData?.memorizedParts || 0}</Card.Text>
+                    <small className="opacity-75">من أصل 30 جزءاً</small>
                   </Card.Body>
                 </Card>
-              </HoverElement>
-            </FadeInUp>
-          </Col>
-
-          <Col md={6} lg={3}>
-            <FadeInUp delay={0.2}>
-              <HoverElement>
-                <Card className="dashboard-card h-100 bg-success text-white shadow">
-                  <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
-                    <FloatingElement>
-                      <motion.i
-                        className="bi bi-calendar-check fs-1 mb-2"
-                        whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
-                      ></motion.i>
-                    </FloatingElement>
-                    <Card.Title className="fs-5 text-center">{t('dashboard.todaySessions')}</Card.Title>
-                    <Card.Text className="fs-1 fw-bold">{stats.todaySessions}</Card.Text>
-                    <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                      <Button as={Link} to="/schedule" variant="outline-light" size="sm">
-                        {t('nav.schedule')}
-                      </Button>
-                    </motion.div>
+              </Col>
+              <Col sm={6} lg={3}>
+                <Card className="dashboard-card h-100 bg-primary text-white shadow-sm border-0">
+                  <Card.Body className="text-center p-4">
+                    <i className="bi bi-graph-up-arrow fs-1 mb-2 d-block"></i>
+                    <Card.Title className="fs-6">نسبة الإنجاز</Card.Title>
+                    <Card.Text className="fs-1 fw-bold mb-0">{studentPortalData?.progressPct || 0}%</Card.Text>
+                    <small className="opacity-75">تحديث فوري</small>
                   </Card.Body>
                 </Card>
-              </HoverElement>
-            </FadeInUp>
-          </Col>
-
-          <Col md={6} lg={3}>
-            <FadeInUp delay={0.3}>
-              <HoverElement>
-                <Card className="dashboard-card h-100 bg-warning text-dark shadow">
-                  <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
-                    <FloatingElement>
-                      <motion.i
-                        className="bi bi-calendar-week fs-1 mb-2"
-                        whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
-                      ></motion.i>
-                    </FloatingElement>
-                    <Card.Title className="fs-5 text-center">{t('dashboard.upcomingSessions')}</Card.Title>
-                    <Card.Text className="fs-1 fw-bold">{stats.upcomingSessions}</Card.Text>
-                    <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                      <Button as={Link} to="/schedule" variant="outline-dark" size="sm">
-                        {t('nav.schedule')}
-                      </Button>
-                    </motion.div>
+              </Col>
+              <Col sm={6} lg={3}>
+                <Card className="dashboard-card h-100 bg-warning text-dark shadow-sm border-0">
+                  <Card.Body className="text-center p-4">
+                    <i className="bi bi-calendar-event fs-1 mb-2 d-block"></i>
+                    <Card.Title className="fs-6">جلساتي المسجلة</Card.Title>
+                    <Card.Text className="fs-1 fw-bold mb-0">{studentPortalData?.mySessions.length || 0}</Card.Text>
+                    <small className="opacity-75">
+                      قادمة: {studentPortalData?.mySessions.filter((s) => s.status !== 'completed').length || 0}
+                    </small>
                   </Card.Body>
                 </Card>
-              </HoverElement>
-            </FadeInUp>
-          </Col>
-
-          <Col md={6} lg={3}>
-            <FadeInUp delay={0.4}>
-              <HoverElement>
-                <Card className="dashboard-card h-100 bg-info text-white shadow">
-                  <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
-                    <FloatingElement>
-                      <motion.i
-                        className="bi bi-journal-check fs-1 mb-2"
-                        whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
-                      ></motion.i>
-                    </FloatingElement>
-                    <Card.Title className="fs-5 text-center">{t('review.personalReview')}</Card.Title>
-                    <Card.Text className="fs-1 fw-bold">
-                      <i className="bi bi-book"></i>
-                    </Card.Text>
-                    <motion.div whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                      <Button as={Link} to="/review" variant="outline-light" size="sm">
-                        {t('nav.review')}
-                      </Button>
-                    </motion.div>
+              </Col>
+              <Col sm={6} lg={3}>
+                <Card className="dashboard-card h-100 bg-info text-white shadow-sm border-0">
+                  <Card.Body className="text-center p-4">
+                    <i className="bi bi-check2-circle fs-1 mb-2 d-block"></i>
+                    <Card.Title className="fs-6">معدل الحضور والمراجعات</Card.Title>
+                    <Card.Text className="fs-1 fw-bold mb-0">{studentPortalData?.attendanceRate || 100}%</Card.Text>
+                    <small className="opacity-75">مراجعاتي: {studentPortalData?.myReviews.length || 0}</small>
                   </Card.Body>
                 </Card>
-              </HoverElement>
-            </FadeInUp>
-          </Col>
-        </Row>
+              </Col>
+            </Row>
 
-        {/* Advanced Stats Section */}
-        <FadeInUp delay={0.5}>
-          <Card className="dashboard-card shadow mb-5">
-            <Card.Header className="bg-body-tertiary">
-              <GradientText element="h5" className="mb-0">
-                <i className="bi bi-graph-up me-2"></i>
-                إحصائيات متقدمة
-              </GradientText>
-            </Card.Header>
-            <Card.Body>
-              <Row className="g-4">
-                <Col md={6} lg={3}>
-                  <motion.div
-                    className="text-center p-3 rounded-3"
-                    whileHover={{
-                      backgroundColor: "rgba(76, 175, 80, 0.1)",
-                      scale: 1.03,
-                      transition: { duration: 0.3 }
-                    }}
-                  >
-                    <div className="d-flex align-items-center justify-content-center mb-2">
-                      <motion.div
-                        className="rounded-circle bg-success bg-opacity-10 p-3 d-inline-flex"
-                        animate={{
-                          boxShadow: [
-                            "0 0 0 rgba(76, 175, 80, 0)",
-                            "0 0 10px rgba(76, 175, 80, 0.5)",
-                            "0 0 0 rgba(76, 175, 80, 0)"
-                          ],
-                          transition: { duration: 2, repeat: Infinity }
-                        }}
-                      >
-                        <i className="bi bi-book fs-2 text-success"></i>
-                      </motion.div>
-                    </div>
-                    <h3 className="fs-2 fw-bold text-success">{stats.totalQuranParts}</h3>
-                    <p className="text-muted mb-0">إجمالي أجزاء القرآن المحفوظة</p>
-                  </motion.div>
-                </Col>
-
-                <Col md={6} lg={3}>
-                  <motion.div
-                    className="text-center p-3 rounded-3"
-                    whileHover={{
-                      backgroundColor: "rgba(76, 175, 80, 0.1)",
-                      scale: 1.03,
-                      transition: { duration: 0.3 }
-                    }}
-                  >
-                    <div className="d-flex align-items-center justify-content-center mb-2">
-                      <motion.div
-                        className="rounded-circle bg-primary bg-opacity-10 p-3 d-inline-flex"
-                        animate={{
-                          boxShadow: [
-                            "0 0 0 rgba(13, 110, 253, 0)",
-                            "0 0 10px rgba(13, 110, 253, 0.5)",
-                            "0 0 0 rgba(13, 110, 253, 0)"
-                          ],
-                          transition: { duration: 2, repeat: Infinity, delay: 0.5 }
-                        }}
-                      >
-                        <i className="bi bi-person-badge fs-2 text-primary"></i>
-                      </motion.div>
-                    </div>
-                    <h3 className="fs-2 fw-bold text-primary">{stats.averageAge}</h3>
-                    <p className="text-muted mb-0">متوسط عمر الطلاب</p>
-                  </motion.div>
-                </Col>
-
-                <Col md={6} lg={3}>
-                  <motion.div
-                    className="text-center p-3 rounded-3"
-                    whileHover={{
-                      backgroundColor: "rgba(76, 175, 80, 0.1)",
-                      scale: 1.03,
-                      transition: { duration: 0.3 }
-                    }}
-                  >
-                    <div className="d-flex align-items-center justify-content-center mb-2">
-                      <motion.div
-                        className="rounded-circle bg-warning bg-opacity-10 p-3 d-inline-flex"
-                        animate={{
-                          boxShadow: [
-                            "0 0 0 rgba(255, 193, 7, 0)",
-                            "0 0 10px rgba(255, 193, 7, 0.5)",
-                            "0 0 0 rgba(255, 193, 7, 0)"
-                          ],
-                          transition: { duration: 2, repeat: Infinity, delay: 1 }
-                        }}
-                      >
-                        <i className="bi bi-bar-chart-fill fs-2 text-warning"></i>
-                      </motion.div>
-                    </div>
-                    <h3 className="fs-2 fw-bold text-warning">{stats.studentsProgress}%</h3>
-                    <p className="text-muted mb-0">نسبة تقدم الطلاب</p>
-                  </motion.div>
-                </Col>
-
-                <Col md={6} lg={3}>
-                  <motion.div
-                    className="text-center p-3 rounded-3"
-                    whileHover={{
-                      backgroundColor: "rgba(76, 175, 80, 0.1)",
-                      scale: 1.03,
-                      transition: { duration: 0.3 }
-                    }}
-                  >
-                    <div className="d-flex align-items-center justify-content-center mb-2">
-                      <motion.div
-                        className="rounded-circle bg-info bg-opacity-10 p-3 d-inline-flex"
-                        animate={{
-                          boxShadow: [
-                            "0 0 0 rgba(13, 202, 240, 0)",
-                            "0 0 10px rgba(13, 202, 240, 0.5)",
-                            "0 0 0 rgba(13, 202, 240, 0)"
-                          ],
-                          transition: { duration: 2, repeat: Infinity, delay: 1.5 }
-                        }}
-                      >
-                        <i className="bi bi-people fs-2 text-info"></i>
-                      </motion.div>
-                    </div>
-                    <h3 className="fs-2 fw-bold text-info">{stats.activeStudents}</h3>
-                    <p className="text-muted mb-0">الطلاب النشطين هذا الأسبوع</p>
-                  </motion.div>
-                </Col>
-              </Row>
-            </Card.Body>
-          </Card>
-        </FadeInUp>
-
-        {/* Quick Links Section */}
-        <FadeInUp delay={0.6}>
-          <Card className="dashboard-card shadow mb-5">
-            <Card.Header className="bg-body-tertiary">
-              <GradientText element="h5" className="mb-0">
-                <i className="bi bi-link-45deg me-2"></i>
-                روابط سريعة
-              </GradientText>
-            </Card.Header>
-            <Card.Body>
-              <Row className="g-3">
-                <Col xs={6} md={3}>
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                    <Link to="/students" className="text-decoration-none">
-                      <Card className="text-center h-100 border-0 shadow-sm">
-                        <Card.Body className="p-3">
-                          <motion.div
-                            className="rounded-circle bg-primary bg-opacity-10 p-3 d-inline-flex mb-3"
-                            animate={{
-                              scale: [1, 1.1, 1],
-                              transition: { duration: 2, repeat: Infinity }
-                            }}
-                          >
-                            <i className="bi bi-person-plus fs-3 text-primary"></i>
-                          </motion.div>
-                          <Card.Title className="fs-6">إضافة طالب</Card.Title>
-                        </Card.Body>
-                      </Card>
-                    </Link>
-                  </motion.div>
-                </Col>
-
-                <Col xs={6} md={3}>
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                    <Link to="/schedule" className="text-decoration-none">
-                      <Card className="text-center h-100 border-0 shadow-sm">
-                        <Card.Body className="p-3">
-                          <motion.div
-                            className="rounded-circle bg-success bg-opacity-10 p-3 d-inline-flex mb-3"
-                            animate={{
-                              scale: [1, 1.1, 1],
-                              transition: { duration: 2, repeat: Infinity, delay: 0.3 }
-                            }}
-                          >
-                            <i className="bi bi-calendar-plus fs-3 text-success"></i>
-                          </motion.div>
-                          <Card.Title className="fs-6">إضافة جلسة</Card.Title>
-                        </Card.Body>
-                      </Card>
-                    </Link>
-                  </motion.div>
-                </Col>
-
-                <Col xs={6} md={3}>
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                    <Link to="/review" className="text-decoration-none">
-                      <Card className="text-center h-100 border-0 shadow-sm">
-                        <Card.Body className="p-3">
-                          <motion.div
-                            className="rounded-circle bg-warning bg-opacity-10 p-3 d-inline-flex mb-3"
-                            animate={{
-                              scale: [1, 1.1, 1],
-                              transition: { duration: 2, repeat: Infinity, delay: 0.6 }
-                            }}
-                          >
-                            <i className="bi bi-journal-text fs-3 text-warning"></i>
-                          </motion.div>
-                          <Card.Title className="fs-6">إضافة مراجعة</Card.Title>
-                        </Card.Body>
-                      </Card>
-                    </Link>
-                  </motion.div>
-                </Col>
-
-                <Col xs={6} md={3}>
-                  <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                    <Link to="/competitions" className="text-decoration-none">
-                      <Card className="text-center h-100 border-0 shadow-sm">
-                        <Card.Body className="p-3">
-                          <motion.div
-                            className="rounded-circle bg-info bg-opacity-10 p-3 d-inline-flex mb-3"
-                            animate={{
-                              scale: [1, 1.1, 1],
-                              transition: { duration: 2, repeat: Infinity, delay: 0.9 }
-                            }}
-                          >
-                            <i className="bi bi-trophy fs-3 text-info"></i>
-                          </motion.div>
-                          <Card.Title className="fs-6">إضافة مسابقة</Card.Title>
-                        </Card.Body>
-                      </Card>
-                    </Link>
-                  </motion.div>
-                </Col>
-              </Row>
-            </Card.Body>
-          </Card>
-        </FadeInUp>
-
-        <Row className="g-4">
-          <Col lg={7}>
-            <FadeInUp delay={0.7}>
-              <Card className="dashboard-card shadow">
-                <Card.Header className="bg-body-tertiary">
-                  <GradientText element="h5" className="mb-0">
-                    {t('dashboard.recentActivity')}
-                  </GradientText>
-                </Card.Header>
-                <Card.Body style={{ height: '350px', overflowY: 'auto' }}>
-                  <Table responsive hover>
-                    <tbody>
-                      {recentActivity.map((activity, index) => (
-                        <motion.tr
-                          key={activity.id}
-                          initial={{ opacity: 0, x: -20 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: 0.1 * index, duration: 0.3 }}
-                          whileHover={{
-                            backgroundColor: "rgba(76, 175, 80, 0.1)",
-                            scale: 1.01,
-                            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-                            transition: { duration: 0.2 }
-                          }}
-                          whileTap={{ scale: 0.99 }}
-                          style={{ cursor: 'pointer', borderRadius: '4px' }}
-                        >
-                          <td>
-                            <motion.div
-                              initial={{ backgroundColor: "transparent" }}
-                              whileHover={{
-                                backgroundColor: "rgba(76, 175, 80, 0.2)",
-                                borderRadius: "50%",
-                                padding: "8px",
-                                margin: "-8px"
-                              }}
-                            >
-                              <motion.i
-                                className={`bi ${
-                                  activity.type === 'session' ? 'bi-calendar-check' :
-                                  activity.type === 'student' ? 'bi-person-plus' :
-                                  activity.type === 'review' ? 'bi-journal-text' :
-                                  'bi-trophy'
-                                } text-primary me-2`}
-                                whileHover={{ scale: 1.2, rotate: 10 }}
-                                animate={{
-                                  scale: [1, 1.1, 1],
-                                  transition: {
-                                    duration: 1.5,
-                                    repeat: Infinity,
-                                    repeatType: "reverse",
-                                    delay: index * 0.2
-                                  }
-                                }}
-                              ></motion.i>
-                            </motion.div>
-                          </td>
-                          <motion.td
-                            whileHover={{ fontWeight: 'bold', color: '#1e7b3a' }}
-                          >
-                            {activity.description}
-                          </motion.td>
-                          <td className="text-end text-muted">
-                            <motion.span
-                              whileHover={{ color: '#4caf50' }}
-                            >
-                              {new Date(activity.date).toLocaleString()}
-                            </motion.span>
-                          </td>
-                        </motion.tr>
-                      ))}
-                    </tbody>
-                  </Table>
-                </Card.Body>
-              </Card>
-            </FadeInUp>
-          </Col>
-
-          <Col lg={5}>
-            <FadeInUp delay={0.6}>
-              <Card className="dashboard-card shadow">
-                <Card.Header className="bg-body-tertiary">
-                  <GradientText element="h5" className="mb-0">
-                    {t('dashboard.todaySessions')}
-                  </GradientText>
-                </Card.Header>
-                <Card.Body style={{ height: '350px', overflowY: 'auto' }}>
-                  {todaySessions.length > 0 ? (
-                    <Table responsive hover>
-                      <thead>
-                        <motion.tr
-                          initial={{ opacity: 0, y: -10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.3 }}
-                        >
-                          <motion.th
-                            whileHover={{
-                              color: '#1e7b3a',
-                              backgroundColor: 'rgba(76, 175, 80, 0.1)',
-                              transition: { duration: 0.2 }
-                            }}
-                          >
-                            {t('students.name')}
-                          </motion.th>
-                          <motion.th
-                            whileHover={{
-                              color: '#1e7b3a',
-                              backgroundColor: 'rgba(76, 175, 80, 0.1)',
-                              transition: { duration: 0.2 }
-                            }}
-                          >
-                            {t('schedule.time')}
-                          </motion.th>
-                          <motion.th
-                            whileHover={{
-                              color: '#1e7b3a',
-                              backgroundColor: 'rgba(76, 175, 80, 0.1)',
-                              transition: { duration: 0.2 }
-                            }}
-                          >
-                            {t('common.edit')}
-                          </motion.th>
-                        </motion.tr>
-                      </thead>
-                      <tbody>
-                        {todaySessions.map((session, index) => (
-                          <motion.tr
-                            key={session.id}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: 0.1 * index, duration: 0.3 }}
-                            whileHover={{
-                              backgroundColor: "rgba(76, 175, 80, 0.1)",
-                              scale: 1.01,
-                              boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-                              transition: { duration: 0.2 }
-                            }}
-                            whileTap={{ scale: 0.99 }}
-                            style={{ cursor: 'pointer', borderRadius: '4px' }}
-                          >
-                            <motion.td whileHover={{ fontWeight: 'bold', color: '#1e7b3a' }}>
-                              <motion.span
-                                animate={{
-                                  color: ['#333', '#1e7b3a', '#333'],
-                                  transition: {
-                                    duration: 3,
-                                    repeat: Infinity,
-                                    repeatType: "reverse",
-                                    delay: index * 0.5
-                                  }
-                                }}
-                              >
-                                <Link to={`/students/${session.student.id}`} className="text-decoration-none text-body">
-                                  {session.student.name}
-                                </Link>
-                              </motion.span>
-                            </motion.td>
-                            <motion.td whileHover={{ fontWeight: 'bold' }}>
-                              <motion.div
-                                initial={{ backgroundColor: "transparent" }}
-                                whileHover={{
-                                  backgroundColor: "rgba(76, 175, 80, 0.2)",
-                                  borderRadius: "4px",
-                                  padding: "2px 8px",
-                                  margin: "-2px -8px"
-                                }}
-                              >
-                                {session.time}
-                              </motion.div>
-                            </motion.td>
-                            <td>
-                              <motion.div
-                                whileHover={{ scale: 1.2, rotate: 15 }}
-                                whileTap={{ scale: 0.9 }}
-                                animate={{
-                                  boxShadow: [
-                                    "0 0 0 rgba(76, 175, 80, 0)",
-                                    "0 0 8px rgba(76, 175, 80, 0.5)",
-                                    "0 0 0 rgba(76, 175, 80, 0)"
-                                  ],
-                                  transition: {
-                                    duration: 2,
-                                    repeat: Infinity,
-                                    delay: index * 0.3
-                                  }
-                                }}
-                              >
-                                <Button
-                                  as={Link}
-                                  to={`/students/${session.student.id}`}
-                                  variant="outline-primary"
-                                  size="sm"
-                                  className="rounded-circle"
+            {/* Student Sessions + Strengths & Competitions */}
+            <Row className="g-4">
+              <Col lg={7}>
+                <Card className="dashboard-card shadow-sm border-0 h-100">
+                  <Card.Header className="bg-body-tertiary">
+                    <h5 className="mb-0 fw-bold">
+                      <i className="bi bi-calendar-week text-success me-2"></i>
+                      جدول جلساتي القادمة والسابقة
+                    </h5>
+                  </Card.Header>
+                  <Card.Body>
+                    {studentPortalData?.mySessions.length > 0 ? (
+                      <Table responsive hover className="align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th>التاريخ والوقت</th>
+                            <th>المحفظ</th>
+                            <th>الحالة</th>
+                            <th>الملاحظات</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {studentPortalData.mySessions.map((sess) => (
+                            <tr key={sess.id}>
+                              <td>{sess.date ? new Date(sess.date).toLocaleString('ar-SA') : '-'}</td>
+                              <td>{sess.teacherName || studentProfile?.teacherName || '-'}</td>
+                              <td>
+                                <Badge
+                                  bg={sess.status === 'completed' ? 'success' : 'warning'}
+                                  text={sess.status === 'completed' ? undefined : 'dark'}
                                 >
-                                  <i className="bi bi-pencil"></i>
-                                </Button>
-                              </motion.div>
-                            </td>
-                          </motion.tr>
+                                  {sess.status === 'completed' ? 'مكتملة' : 'قادمة'}
+                                </Badge>
+                              </td>
+                              <td className="small text-muted">{sess.notes || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    ) : (
+                      <div className="text-center py-4 text-muted">
+                        <i className="bi bi-calendar-x fs-1 d-block mb-2"></i>
+                        لا توجد جلسات مجدولة لك حالياً
+                      </div>
+                    )}
+                  </Card.Body>
+                </Card>
+              </Col>
+
+              <Col lg={5}>
+                <Card className="dashboard-card shadow-sm border-0 mb-4">
+                  <Card.Header className="bg-body-tertiary">
+                    <h5 className="mb-0 fw-bold">
+                      <i className="bi bi-stars text-warning me-2"></i>
+                      تقييم المحفظ والملاحظات
+                    </h5>
+                  </Card.Header>
+                  <Card.Body>
+                    <h6 className="text-success fw-bold small mb-2">نقاط القوة:</h6>
+                    {studentPortalData?.strengths.length > 0 ? (
+                      <div className="d-flex flex-wrap gap-1 mb-3">
+                        {studentPortalData.strengths.map((item, idx) => (
+                          <Badge key={idx} bg="success" className="bg-opacity-75">
+                            {typeof item === 'string' ? item : item.text || item.title}
+                          </Badge>
                         ))}
-                      </tbody>
-                    </Table>
-                  ) : (
-                    <motion.div
-                      className="text-center d-flex flex-column align-items-center justify-content-center"
-                      initial={{ opacity: 0, scale: 0.8 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.5 }}
-                      style={{ height: '100%', minHeight: '250px' }}
-                    >
-                      <motion.div
-                        initial={{ backgroundColor: "transparent" }}
-                        animate={{
-                          backgroundColor: ["rgba(76, 175, 80, 0)", "rgba(76, 175, 80, 0.1)", "rgba(76, 175, 80, 0)"],
-                          borderRadius: "50%",
-                          width: "100px",
-                          height: "100px",
-                          transition: {
-                            duration: 3,
-                            repeat: Infinity,
-                            repeatType: "reverse"
-                          }
-                        }}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center"
-                        }}
-                        whileHover={{ scale: 1.1 }}
-                      >
-                        <motion.i
-                          className="bi bi-calendar-x fs-1 text-muted"
-                          animate={{
-                            rotate: [0, 10, -10, 10, 0],
-                            scale: [1, 1.1, 1],
-                            color: ["#6c757d", "#1e7b3a", "#6c757d"],
-                            transition: {
-                              duration: 3,
-                              repeat: Infinity,
-                              repeatType: "reverse"
-                            }
-                          }}
-                          whileHover={{
-                            scale: 1.2,
-                            color: "#1e7b3a",
-                            transition: { duration: 0.2 }
-                          }}
-                        ></motion.i>
-                      </motion.div>
-                      <motion.p
-                        className="mt-3 mb-0"
-                        initial={{ y: 10, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        transition={{ delay: 0.3, duration: 0.5 }}
-                        whileHover={{
-                          scale: 1.05,
-                          color: "#1e7b3a",
-                          fontWeight: "bold"
-                        }}
-                      >
-                        {t('common.noData')}
-                      </motion.p>
-                      <motion.p
-                        className="text-muted small mb-3"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 0.7 }}
-                        transition={{ delay: 0.4, duration: 0.5 }}
-                      >
-                        لا توجد جلسات مجدولة لهذا اليوم
-                      </motion.p>
-                      <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.5, duration: 0.5 }}
-                      >
-                        <motion.div
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                        >
-                          <Button
-                            variant="outline-primary"
-                            size="sm"
-                            as={Link}
-                            to="/schedule"
-                          >
-                            <i className="bi bi-plus-circle me-2"></i>
-                            {t('schedule.addSession')}
+                      </div>
+                    ) : (
+                      <p className="text-muted small mb-3">لا توجد ملاحظات مسجلة بعد</p>
+                    )}
+
+                    <h6 className="text-warning fw-bold small mb-2">مجالات التحسين:</h6>
+                    {studentPortalData?.weaknesses.length > 0 ? (
+                      <div className="d-flex flex-wrap gap-1">
+                        {studentPortalData.weaknesses.map((item, idx) => (
+                          <Badge key={idx} bg="warning" text="dark">
+                            {typeof item === 'string' ? item : item.text || item.title}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-muted small mb-0">ممتاز! لا توجد نقاط ضعف مسجلة</p>
+                    )}
+                  </Card.Body>
+                </Card>
+
+                <Card className="dashboard-card shadow-sm border-0">
+                  <Card.Header className="bg-body-tertiary">
+                    <h5 className="mb-0 fw-bold">
+                      <i className="bi bi-trophy text-primary me-2"></i>
+                      المسابقات المشارك بها ({studentPortalData?.myCompetitions.length || 0})
+                    </h5>
+                  </Card.Header>
+                  <Card.Body>
+                    {studentPortalData?.myCompetitions.length > 0 ? (
+                      <ul className="list-unstyled mb-0">
+                        {studentPortalData.myCompetitions.map((comp) => (
+                          <li key={comp.id} className="d-flex justify-content-between align-items-center py-2 border-bottom">
+                            <span className="fw-semibold">{comp.title}</span>
+                            <Badge bg="info">{comp.date || 'قريباً'}</Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-muted small text-center mb-0 py-2">
+                        لست مشاركاً في مسابقات حالياً —{' '}
+                        <Link to="/competitions">استعرض المسابقات</Link>
+                      </p>
+                    )}
+                  </Card.Body>
+                </Card>
+              </Col>
+            </Row>
+          </>
+        ) : (
+          /* ================= ADMIN & TEACHER DASHBOARD VIEW ================= */
+          <>
+            {scopedData.isTeacherPreviewFallback && (
+              <Alert variant="info" className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                  <i className="bi bi-info-circle me-2"></i>
+                  أنت تعاين <strong>لوحة المحفظ</strong> بصفتك مدير النظام — تُعرض بيانات جميع الطلاب للمعاينة.
+                </span>
+                <Button size="sm" variant="outline-danger" onClick={() => handleSwitchMode('admin')}>
+                  العودة لوضع المدير
+                </Button>
+              </Alert>
+            )}
+
+            {/* Top 4 KPI Cards */}
+            <Row className="g-4 mb-4">
+              {effectiveRole === 'admin' ? (
+                <Col md={6} lg={3}>
+                  <FadeInUp delay={0.1}>
+                    <HoverElement>
+                      <Card className="dashboard-card h-100 bg-success text-white shadow">
+                        <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
+                          <FloatingElement>
+                            <i className="bi bi-person-badge-fill fs-1 mb-2"></i>
+                          </FloatingElement>
+                          <Card.Title className="fs-5 text-center">إجمالي المحفظين</Card.Title>
+                          <Card.Text className="fs-1 fw-bold">{scopedData.stats.totalTeachers}</Card.Text>
+                          <Button as={Link} to="/teachers" variant="outline-light" size="sm">
+                            إدارة المحفظين
                           </Button>
-                        </motion.div>
-                      </motion.div>
-                    </motion.div>
-                  )}
+                        </Card.Body>
+                      </Card>
+                    </HoverElement>
+                  </FadeInUp>
+                </Col>
+              ) : (
+                <Col md={6} lg={3}>
+                  <FadeInUp delay={0.1}>
+                    <HoverElement>
+                      <Card className="dashboard-card h-100 bg-success text-white shadow">
+                        <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
+                          <FloatingElement>
+                            <i className="bi bi-calendar-check fs-1 mb-2"></i>
+                          </FloatingElement>
+                          <Card.Title className="fs-5 text-center">{t('dashboard.todaySessions')}</Card.Title>
+                          <Card.Text className="fs-1 fw-bold">{scopedData.stats.todaySessions}</Card.Text>
+                          <Button as={Link} to="/schedule" variant="outline-light" size="sm">
+                            {t('nav.schedule')}
+                          </Button>
+                        </Card.Body>
+                      </Card>
+                    </HoverElement>
+                  </FadeInUp>
+                </Col>
+              )}
+
+              <Col md={6} lg={3}>
+                <FadeInUp delay={0.15}>
+                  <HoverElement>
+                    <Card className="dashboard-card h-100 bg-primary text-white shadow">
+                      <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
+                        <FloatingElement>
+                          <i className="bi bi-people-fill fs-1 mb-2"></i>
+                        </FloatingElement>
+                        <Card.Title className="fs-5 text-center">
+                          {effectiveRole === 'admin' ? t('dashboard.totalStudents') : 'طلابي'}
+                        </Card.Title>
+                        <Card.Text className="fs-1 fw-bold">{scopedData.stats.totalStudents}</Card.Text>
+                        <Button as={Link} to="/students" variant="outline-light" size="sm">
+                          {t('nav.students')}
+                        </Button>
+                      </Card.Body>
+                    </Card>
+                  </HoverElement>
+                </FadeInUp>
+              </Col>
+
+              <Col md={6} lg={3}>
+                <FadeInUp delay={0.2}>
+                  <HoverElement>
+                    <Card className="dashboard-card h-100 bg-warning text-dark shadow">
+                      <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
+                        <FloatingElement>
+                          <i className="bi bi-calendar-week fs-1 mb-2"></i>
+                        </FloatingElement>
+                        <Card.Title className="fs-5 text-center">الجلسات (قادمة / مكتملة)</Card.Title>
+                        <Card.Text className="fs-2 fw-bold">
+                          {scopedData.stats.upcomingSessions + scopedData.stats.todaySessions} /{' '}
+                          {scopedData.stats.completedSessions}
+                        </Card.Text>
+                        <Button as={Link} to="/schedule" variant="outline-dark" size="sm">
+                          {t('nav.schedule')}
+                        </Button>
+                      </Card.Body>
+                    </Card>
+                  </HoverElement>
+                </FadeInUp>
+              </Col>
+
+              <Col md={6} lg={3}>
+                <FadeInUp delay={0.25}>
+                  <HoverElement>
+                    <Card className="dashboard-card h-100 bg-info text-white shadow">
+                      <Card.Body className="d-flex flex-column align-items-center justify-content-center p-4">
+                        <FloatingElement>
+                          <i className="bi bi-book-half fs-1 mb-2"></i>
+                        </FloatingElement>
+                        <Card.Title className="fs-5 text-center">الأجزاء المحفوظة والتقدم</Card.Title>
+                        <Card.Text className="fs-2 fw-bold">
+                          {scopedData.stats.totalQuranParts} جزء ({scopedData.stats.studentsProgress}%)
+                        </Card.Text>
+                        <Button as={Link} to="/review" variant="outline-light" size="sm">
+                          {t('nav.review')}
+                        </Button>
+                      </Card.Body>
+                    </Card>
+                  </HoverElement>
+                </FadeInUp>
+              </Col>
+            </Row>
+
+            {/* ADMIN-ONLY: Teachers Performance Overview + Complete Students Directory */}
+            {effectiveRole === 'admin' && (
+              <>
+                <FadeInUp delay={0.3}>
+                  <Card className="dashboard-card shadow mb-4 border-0">
+                    <Card.Header className="bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                      <GradientText element="h5" className="mb-0">
+                        <i className="bi bi-person-workspace me-2"></i>
+                        حصر ومتابعة أعمال المحفظين ({scopedData.teacherRows.length})
+                      </GradientText>
+                      <Button as={Link} to="/teachers" variant="success" size="sm">
+                        <i className="bi bi-plus-circle me-1"></i>
+                        إدارة وإضافة محفظين
+                      </Button>
+                    </Card.Header>
+                    <Card.Body>
+                      {scopedData.teacherRows.length === 0 ? (
+                        <div className="text-center py-4">
+                          <p className="text-muted mb-2">لا يوجد محفظون مضافون حتى الآن</p>
+                          <Button as={Link} to="/teachers" variant="outline-success" size="sm">
+                            إضافة أول محفظ الآن
+                          </Button>
+                        </div>
+                      ) : (
+                        <Table responsive hover className="align-middle mb-0">
+                          <thead>
+                            <tr>
+                              <th>المحفظ</th>
+                              <th className="text-center">عدد الطلاب</th>
+                              <th className="text-center">الأجزاء المحفوظة</th>
+                              <th style={{ minWidth: '160px' }}>متوسط إنجاز طلابه</th>
+                              <th className="text-center">الجلسات (إجمالي / مكتملة)</th>
+                              <th>آخر دخول</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {scopedData.teacherRows.map((teacher) => (
+                              <tr key={teacher.id}>
+                                <td>
+                                  <div className="fw-bold">{teacher.name}</div>
+                                  <small className="text-muted">{teacher.email}</small>
+                                </td>
+                                <td className="text-center">
+                                  <Badge bg="primary" pill className="px-3">
+                                    {teacher.studentsCount}
+                                  </Badge>
+                                </td>
+                                <td className="text-center fw-bold text-success">{teacher.totalParts} جزء</td>
+                                <td>
+                                  <div className="d-flex align-items-center gap-2">
+                                    <ProgressBar
+                                      now={teacher.avgProgress}
+                                      variant={teacher.avgProgress >= 50 ? 'success' : 'info'}
+                                      style={{ height: '8px', flex: 1 }}
+                                    />
+                                    <small className="fw-bold">{teacher.avgProgress}%</small>
+                                  </div>
+                                </td>
+                                <td className="text-center">
+                                  {teacher.sessionsCount} /{' '}
+                                  <span className="text-success fw-bold">{teacher.completedSessions}</span>
+                                </td>
+                                <td>
+                                  <small className="text-muted">
+                                    {teacher.lastLogin
+                                      ? new Date(teacher.lastLogin).toLocaleString('ar-SA')
+                                      : 'لم يسجل دخول بعد'}
+                                  </small>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </Table>
+                      )}
+                    </Card.Body>
+                  </Card>
+                </FadeInUp>
+
+                <FadeInUp delay={0.35}>
+                  <Card className="dashboard-card shadow mb-4 border-0">
+                    <Card.Header className="bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                      <GradientText element="h5" className="mb-0">
+                        <i className="bi bi-people-fill me-2"></i>
+                        حصر جميع الطلاب ({adminFilteredStudents.length})
+                      </GradientText>
+                      <div className="d-flex align-items-center gap-2">
+                        <Form.Select
+                          size="sm"
+                          style={{ minWidth: '200px' }}
+                          value={selectedTeacherFilter}
+                          onChange={(e) => setSelectedTeacherFilter(e.target.value)}
+                        >
+                          <option value="all">جميع المحفظين ({students.length})</option>
+                          <option value="unassigned">
+                            بدون محفظ ({scopedData.stats.unassignedStudents})
+                          </option>
+                          {teachers.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              المحفظ: {t.name}
+                            </option>
+                          ))}
+                        </Form.Select>
+                        <Button as={Link} to="/students" variant="outline-primary" size="sm">
+                          إدارة الطلاب
+                        </Button>
+                      </div>
+                    </Card.Header>
+                    <Card.Body>
+                      {adminFilteredStudents.length === 0 ? (
+                        <p className="text-muted text-center py-3 mb-0">لا يوجد طلاب مطابقون لهذا التصنيف</p>
+                      ) : (
+                        <Table responsive hover className="align-middle mb-0">
+                          <thead>
+                            <tr>
+                              <th>الطالب</th>
+                              <th>المحفظ المسؤول</th>
+                              <th>المستوى</th>
+                              <th>الأجزاء</th>
+                              <th style={{ minWidth: '150px' }}>نسبة التقدم</th>
+                              <th>التفاصيل</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {adminFilteredStudents.slice(0, 12).map((st) => {
+                              const pct = Math.min(
+                                100,
+                                Math.round(((Number(st.memorizedParts) || 0) / 30) * 100)
+                              );
+                              return (
+                                <tr key={st.id}>
+                                  <td className="fw-bold">{st.name}</td>
+                                  <td>
+                                    {st.teacherName ? (
+                                      <Badge bg="success">{st.teacherName}</Badge>
+                                    ) : (
+                                      <Badge bg="warning" text="dark">
+                                        غير معيّن
+                                      </Badge>
+                                    )}
+                                  </td>
+                                  <td>{st.level || 'مبتدئ'}</td>
+                                  <td>{st.memorizedParts || 0} / 30</td>
+                                  <td>
+                                    <div className="d-flex align-items-center gap-2">
+                                      <ProgressBar now={pct} style={{ height: '8px', flex: 1 }} />
+                                      <small className="fw-bold">{pct}%</small>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <Button as={Link} to={`/students/${st.id}`} size="sm" variant="outline-info">
+                                      عرض
+                                    </Button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </Table>
+                      )}
+                    </Card.Body>
+                  </Card>
+                </FadeInUp>
+              </>
+            )}
+
+            {/* TEACHER-ONLY: My Students Quick Table */}
+            {effectiveRole === 'teacher' && (
+              <FadeInUp delay={0.3}>
+                <Card className="dashboard-card shadow mb-4 border-0">
+                  <Card.Header className="bg-body-tertiary d-flex justify-content-between align-items-center py-3">
+                    <GradientText element="h5" className="mb-0">
+                      <i className="bi bi-people-fill me-2"></i>
+                      قائمة طلابي ({scopedData.visibleStudents.length})
+                    </GradientText>
+                    <Button as={Link} to="/students" variant="success" size="sm">
+                      <i className="bi bi-person-plus me-1"></i>
+                      إدارة / إضافة طالب
+                    </Button>
+                  </Card.Header>
+                  <Card.Body>
+                    {scopedData.visibleStudents.length === 0 ? (
+                      <div className="text-center py-4">
+                        <p className="text-muted mb-2">لا يوجد طلاب مسجلون تحت إشرافك حالياً</p>
+                        <Button as={Link} to="/students" variant="outline-success" size="sm">
+                          إضافة أول طالب
+                        </Button>
+                      </div>
+                    ) : (
+                      <Table responsive hover className="align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th>الطالب</th>
+                            <th>المستوى</th>
+                            <th>الأجزاء المحفوظة</th>
+                            <th style={{ minWidth: '150px' }}>نسبة التقدم</th>
+                            <th>التفاصيل</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {scopedData.visibleStudents.map((st) => {
+                            const pct = Math.min(
+                              100,
+                              Math.round(((Number(st.memorizedParts) || 0) / 30) * 100)
+                            );
+                            return (
+                              <tr key={st.id}>
+                                <td className="fw-bold">{st.name}</td>
+                                <td>{st.level || 'مبتدئ'}</td>
+                                <td>{st.memorizedParts || 0} / 30</td>
+                                <td>
+                                  <div className="d-flex align-items-center gap-2">
+                                    <ProgressBar now={pct} variant="success" style={{ height: '8px', flex: 1 }} />
+                                    <small className="fw-bold">{pct}%</small>
+                                  </div>
+                                </td>
+                                <td>
+                                  <Button as={Link} to={`/students/${st.id}`} size="sm" variant="outline-primary">
+                                    عرض الملف
+                                  </Button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </Table>
+                    )}
+                  </Card.Body>
+                </Card>
+              </FadeInUp>
+            )}
+
+            {/* Quick Links */}
+            <FadeInUp delay={0.4}>
+              <Card className="dashboard-card shadow mb-4 border-0">
+                <Card.Header className="bg-body-tertiary">
+                  <GradientText element="h5" className="mb-0">
+                    <i className="bi bi-link-45deg me-2"></i>
+                    روابط سريعة
+                  </GradientText>
+                </Card.Header>
+                <Card.Body>
+                  <Row className="g-3">
+                    {effectiveRole === 'admin' && (
+                      <Col xs={6} md={3}>
+                        <Link to="/teachers" className="text-decoration-none">
+                          <Card className="text-center h-100 border-0 shadow-sm">
+                            <Card.Body className="p-3">
+                              <div className="rounded-circle bg-success bg-opacity-10 p-3 d-inline-flex mb-2">
+                                <i className="bi bi-person-badge fs-3 text-success"></i>
+                              </div>
+                              <Card.Title className="fs-6 text-body mb-0">إدارة المحفظين</Card.Title>
+                            </Card.Body>
+                          </Card>
+                        </Link>
+                      </Col>
+                    )}
+                    <Col xs={6} md={effectiveRole === 'admin' ? 3 : 3}>
+                      <Link to="/students" className="text-decoration-none">
+                        <Card className="text-center h-100 border-0 shadow-sm">
+                          <Card.Body className="p-3">
+                            <div className="rounded-circle bg-primary bg-opacity-10 p-3 d-inline-flex mb-2">
+                              <i className="bi bi-person-plus fs-3 text-primary"></i>
+                            </div>
+                            <Card.Title className="fs-6 text-body mb-0">إضافة طالب</Card.Title>
+                          </Card.Body>
+                        </Card>
+                      </Link>
+                    </Col>
+                    <Col xs={6} md={3}>
+                      <Link to="/schedule" className="text-decoration-none">
+                        <Card className="text-center h-100 border-0 shadow-sm">
+                          <Card.Body className="p-3">
+                            <div className="rounded-circle bg-warning bg-opacity-10 p-3 d-inline-flex mb-2">
+                              <i className="bi bi-calendar-plus fs-3 text-warning"></i>
+                            </div>
+                            <Card.Title className="fs-6 text-body mb-0">جدول الجلسات</Card.Title>
+                          </Card.Body>
+                        </Card>
+                      </Link>
+                    </Col>
+                    <Col xs={6} md={3}>
+                      <Link to="/competitions" className="text-decoration-none">
+                        <Card className="text-center h-100 border-0 shadow-sm">
+                          <Card.Body className="p-3">
+                            <div className="rounded-circle bg-info bg-opacity-10 p-3 d-inline-flex mb-2">
+                              <i className="bi bi-trophy fs-3 text-info"></i>
+                            </div>
+                            <Card.Title className="fs-6 text-body mb-0">المسابقات</Card.Title>
+                          </Card.Body>
+                        </Card>
+                      </Link>
+                    </Col>
+                    {effectiveRole === 'teacher' && (
+                      <Col xs={6} md={3}>
+                        <Link to="/review" className="text-decoration-none">
+                          <Card className="text-center h-100 border-0 shadow-sm">
+                            <Card.Body className="p-3">
+                              <div className="rounded-circle bg-success bg-opacity-10 p-3 d-inline-flex mb-2">
+                                <i className="bi bi-journal-check fs-3 text-success"></i>
+                              </div>
+                              <Card.Title className="fs-6 text-body mb-0">المراجعة الشخصية</Card.Title>
+                            </Card.Body>
+                          </Card>
+                        </Link>
+                      </Col>
+                    )}
+                  </Row>
                 </Card.Body>
               </Card>
             </FadeInUp>
-          </Col>
-        </Row>
+
+            {/* Bottom Activity & Today's Sessions */}
+            <Row className="g-4">
+              <Col lg={7}>
+                <FadeInUp delay={0.45}>
+                  <Card className="dashboard-card shadow border-0">
+                    <Card.Header className="bg-body-tertiary">
+                      <GradientText element="h5" className="mb-0">
+                        {t('dashboard.recentActivity')}
+                      </GradientText>
+                    </Card.Header>
+                    <Card.Body style={{ maxHeight: '340px', overflowY: 'auto' }}>
+                      {scopedData.recentActivity.length > 0 ? (
+                        <Table responsive hover className="align-middle mb-0">
+                          <tbody>
+                            {scopedData.recentActivity.map((activity) => (
+                              <tr key={activity.id}>
+                                <td style={{ width: '36px' }}>
+                                  <i
+                                    className={`bi ${
+                                      activity.type === 'session'
+                                        ? 'bi-calendar-check text-success'
+                                        : activity.type === 'student'
+                                          ? 'bi-person-plus text-primary'
+                                          : 'bi-journal-text text-info'
+                                    }`}
+                                  ></i>
+                                </td>
+                                <td>{activity.description}</td>
+                                <td className="text-end text-muted small">
+                                  {new Date(activity.date).toLocaleString('ar-SA')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </Table>
+                      ) : (
+                        <p className="text-muted text-center py-4 mb-0">لا يوجد نشاط مسجل بعد</p>
+                      )}
+                    </Card.Body>
+                  </Card>
+                </FadeInUp>
+              </Col>
+
+              <Col lg={5}>
+                <FadeInUp delay={0.5}>
+                  <Card className="dashboard-card shadow border-0">
+                    <Card.Header className="bg-body-tertiary">
+                      <GradientText element="h5" className="mb-0">
+                        {t('dashboard.todaySessions')}
+                      </GradientText>
+                    </Card.Header>
+                    <Card.Body style={{ maxHeight: '340px', overflowY: 'auto' }}>
+                      {scopedData.todaySessionsList.length > 0 ? (
+                        <Table responsive hover className="align-middle mb-0">
+                          <thead>
+                            <tr>
+                              <th>{t('students.name')}</th>
+                              <th>{t('schedule.time')}</th>
+                              <th>الإجراء</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {scopedData.todaySessionsList.map((session) => (
+                              <tr key={session.id}>
+                                <td>
+                                  <Link
+                                    to={`/students/${session.student.id}`}
+                                    className="text-decoration-none text-body fw-semibold"
+                                  >
+                                    {session.student.name}
+                                  </Link>
+                                </td>
+                                <td>{session.time}</td>
+                                <td>
+                                  <Button as={Link} to="/schedule" variant="outline-primary" size="sm">
+                                    <i className="bi bi-eye"></i>
+                                  </Button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </Table>
+                      ) : (
+                        <div className="text-center py-4">
+                          <i className="bi bi-calendar-x fs-1 text-muted d-block mb-2"></i>
+                          <p className="text-muted mb-2">{t('schedule.noSessions')}</p>
+                          <Button as={Link} to="/schedule" variant="outline-success" size="sm">
+                            <i className="bi bi-plus-circle me-1"></i>
+                            إضافة جلسة جديدة
+                          </Button>
+                        </div>
+                      )}
+                    </Card.Body>
+                  </Card>
+                </FadeInUp>
+              </Col>
+            </Row>
+          </>
+        )}
       </motion.div>
     </Container>
   );

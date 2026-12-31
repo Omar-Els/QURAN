@@ -10,8 +10,14 @@ import {
   GradientText
 } from '../components/animations/AnimationUtils';
 
-import { loginStart, loginSuccess, loginFailure } from '../features/auth/authSlice';
+import { loginStart, loginSuccess, loginFailure, setViewMode } from '../features/auth/authSlice';
 import { loginWithFirebase } from '../services/authService';
+
+const ROLE_OPTIONS = [
+  { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'متابعة المحفظين والطلاب' },
+  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'إدارة الحلقات والطلاب' },
+  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'متابعة الحفظ والمراجعة' },
+];
 
 const Login = () => {
   const { t } = useTranslation();
@@ -19,6 +25,7 @@ const Login = () => {
   const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.auth);
 
+  const [selectedRole, setSelectedRole] = useState('admin');
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -44,12 +51,21 @@ const Login = () => {
     dispatch(loginStart());
 
     try {
-      const userData = await loginWithFirebase(formData.email, formData.password);
+      const userData = await loginWithFirebase(formData.email, formData.password, selectedRole);
       dispatch(loginSuccess(userData));
+      if (userData.role === 'admin' && selectedRole !== 'admin') {
+        dispatch(setViewMode(selectedRole));
+      }
       navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Login error:', err);
-      dispatch(loginFailure(t('auth.invalidCredentials')));
+      if (err?.message?.startsWith('ROLE_MISMATCH:')) {
+        const actual = err.message.split(':')[1];
+        const roleName = actual === 'teacher' ? 'محفظ' : actual === 'admin' ? 'مدير' : 'طالب';
+        dispatch(loginFailure(`هذا الحساب مسجل بصفة (${roleName}) — يرجى اختيار الوضع الصحيح بالأعلى`));
+      } else {
+        dispatch(loginFailure(t('auth.invalidCredentials')));
+      }
     }
   };
 
@@ -86,6 +102,32 @@ const Login = () => {
           </motion.div>
 
           <Card.Body>
+                <div className="mb-4">
+                  <Form.Label className="fw-bold mb-2">اختر وضع الدخول</Form.Label>
+                  <div className="row g-2">
+                    {ROLE_OPTIONS.map((opt) => {
+                      const active = selectedRole === opt.id;
+                      return (
+                        <div className="col-4" key={opt.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRole(opt.id)}
+                            className={`btn w-100 py-2 px-2 d-flex flex-column align-items-center ${
+                              active ? 'btn-success text-white shadow-sm' : 'btn-outline-success'
+                            }`}
+                          >
+                            <i className={`bi ${opt.icon} fs-4 mb-1`}></i>
+                            <span className="fw-bold">{opt.label}</span>
+                            <small style={{ fontSize: '0.7rem', opacity: active ? 0.95 : 0.75 }}>
+                              {opt.desc}
+                            </small>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {error && (
                   <motion.div
                     initial={{ opacity: 0, height: 0 }}

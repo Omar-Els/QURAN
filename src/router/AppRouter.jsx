@@ -10,6 +10,7 @@ import Home from '../pages/Home';
 import Login from '../pages/Login';
 import Register from '../pages/Register';
 import Dashboard from '../pages/Dashboard';
+import Teachers from '../pages/Teachers';
 import Students from '../pages/Students';
 import StudentDetails from '../pages/StudentDetails';
 import Schedule from '../pages/Schedule';
@@ -20,16 +21,23 @@ import Notifications from '../pages/Notifications';
 import Profile from '../pages/Profile';
 import Contact from '../pages/Contact';
 import NotFound from '../pages/NotFound';
+import { getEffectiveRole } from '../features/auth/authSlice';
 
 // Protected route component
-const ProtectedRoute = ({ children, adminOnly = false }) => {
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
+const ProtectedRoute = ({ children, adminOnly = false, allowedRoles = null }) => {
+  const authState = useSelector((state) => state.auth);
+  const { isAuthenticated } = authState;
+  const effectiveRole = getEffectiveRole(authState);
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
-  if (adminOnly && user?.role !== 'admin') {
+  if (adminOnly && effectiveRole !== 'admin') {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (Array.isArray(allowedRoles) && !allowedRoles.includes(effectiveRole)) {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -60,9 +68,17 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: 'teachers',
+        element: (
+          <ProtectedRoute allowedRoles={['admin']}>
+            <Teachers />
+          </ProtectedRoute>
+        ),
+      },
+      {
         path: 'students',
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
             <Students />
           </ProtectedRoute>
         ),
@@ -70,7 +86,7 @@ const router = createBrowserRouter([
       {
         path: 'students/:id',
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
             <StudentDetails />
           </ProtectedRoute>
         ),
@@ -78,7 +94,7 @@ const router = createBrowserRouter([
       {
         path: 'students/edit/:id',
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
             <StudentDetails isEditMode={true} />
           </ProtectedRoute>
         ),
@@ -86,7 +102,7 @@ const router = createBrowserRouter([
       {
         path: 'schedule',
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
             <Schedule />
           </ProtectedRoute>
         ),

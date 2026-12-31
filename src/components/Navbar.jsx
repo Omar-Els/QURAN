@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Navbar as BootstrapNavbar, Container, Nav, NavDropdown, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 
-import { logout } from '../features/auth/authSlice';
+import { logout, setViewMode, getEffectiveRole } from '../features/auth/authSlice';
 import { getNotifications } from '../services/firestoreService';
 import { logoutFromFirebase } from '../services/authService';
 
@@ -59,12 +59,27 @@ const NotificationBadge = () => {
   );
 };
 
+const ROLE_LABELS = {
+  admin: 'مدير',
+  teacher: 'محفظ',
+  student: 'طالب',
+};
+
+const ROLE_BADGE_BG = {
+  admin: 'danger',
+  teacher: 'success',
+  student: 'info',
+};
+
 const Navbar = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const authState = useSelector((state) => state.auth);
+  const { isAuthenticated, user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
+  const isRealAdmin = isAuthenticated && user?.role === 'admin';
   const [expanded, setExpanded] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [visible, setVisible] = useState(true);
@@ -123,26 +138,25 @@ const Navbar = () => {
     navigate('/', { replace: true });
   };
 
+  const handleModeSwitch = (mode) => {
+    dispatch(setViewMode(mode === 'admin' ? null : mode));
+    setExpanded(false);
+    navigate('/dashboard');
+  };
+
   // Handle protected link clicks
   const handleProtectedLink = (e, path) => {
-    console.log('handleProtectedLink - isAuthenticated:', isAuthenticated);
-
     if (!isAuthenticated) {
       e.preventDefault();
-      console.log('Not authenticated, redirecting to login');
-      // توجيه المستخدم مباشرة إلى صفحة تسجيل الدخول
       navigate('/login');
       setExpanded(false);
       return false;
     }
 
-    console.log('Authenticated, navigating to:', path);
     navigate(path);
     setExpanded(false);
     return true;
   };
-
-  // الدوال المتعلقة بالنافذة المنبثقة تم إزالتها لأننا نوجه المستخدم مباشرة إلى صفحة تسجيل الدخول
 
   // Close navbar when clicking outside
   useEffect(() => {
@@ -151,7 +165,7 @@ const Navbar = () => {
         setExpanded(false);
       }
     };
-~
+
     document.addEventListener('click', handleClickOutside);
     return () => {
       document.removeEventListener('click', handleClickOutside);
@@ -539,7 +553,7 @@ const Navbar = () => {
                   </motion.div>
                 </div>
 
-                {/* Always show main navigation links */}
+                {/* Role-aware Dashboard link */}
                 <div className="nav-link-item">
                   <motion.div
                     whileHover={{ scale: 1.05 }}
@@ -552,27 +566,76 @@ const Navbar = () => {
                       onClick={(e) => handleProtectedLink(e, '/dashboard')}
                     >
                       <i className="bi bi-speedometer2 me-2"></i>
-                      {t('nav.dashboard')}
+                      {!isAuthenticated
+                        ? t('nav.dashboard')
+                        : effectiveRole === 'admin'
+                          ? 'لوحة المدير'
+                          : effectiveRole === 'teacher'
+                            ? 'لوحة المحفظ'
+                            : 'بوابة الطالب'}
                     </Nav.Link>
                   </motion.div>
                 </div>
 
-                <div className="nav-link-item">
-                  <motion.div
-                    whileHover={{ y: -2 }}
-                    whileTap={{ y: 1 }}
-                  >
-                    <Nav.Link
-                      as={Link}
-                      to="/students"
-                      className={`${location.pathname === '/students' ? 'nav-item-active' : ''}`}
-                      onClick={(e) => handleProtectedLink(e, '/students')}
+                {/* Teachers link - Admin only */}
+                {isAuthenticated && effectiveRole === 'admin' && (
+                  <div className="nav-link-item">
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      whileTap={{ y: 1 }}
                     >
-                      <i className="bi bi-people me-2"></i>
-                      {t('nav.students')}
-                    </Nav.Link>
-                  </motion.div>
-                </div>
+                      <Nav.Link
+                        as={Link}
+                        to="/teachers"
+                        className={`${location.pathname === '/teachers' ? 'nav-item-active' : ''}`}
+                        onClick={(e) => handleProtectedLink(e, '/teachers')}
+                      >
+                        <i className="bi bi-person-badge me-2"></i>
+                        {t('nav.teachers')}
+                      </Nav.Link>
+                    </motion.div>
+                  </div>
+                )}
+
+                {/* Students link - Admin & Teacher (and guests redirected to login) */}
+                {(!isAuthenticated || effectiveRole === 'admin' || effectiveRole === 'teacher') && (
+                  <div className="nav-link-item">
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      whileTap={{ y: 1 }}
+                    >
+                      <Nav.Link
+                        as={Link}
+                        to="/students"
+                        className={`${location.pathname === '/students' ? 'nav-item-active' : ''}`}
+                        onClick={(e) => handleProtectedLink(e, '/students')}
+                      >
+                        <i className="bi bi-people me-2"></i>
+                        {t('nav.students')}
+                      </Nav.Link>
+                    </motion.div>
+                  </div>
+                )}
+
+                {/* Review link directly in main bar for Students */}
+                {isAuthenticated && effectiveRole === 'student' && (
+                  <div className="nav-link-item">
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      whileTap={{ y: 1 }}
+                    >
+                      <Nav.Link
+                        as={Link}
+                        to="/review"
+                        className={`${location.pathname === '/review' ? 'nav-item-active' : ''}`}
+                        onClick={(e) => handleProtectedLink(e, '/review')}
+                      >
+                        <i className="bi bi-journal-check me-2"></i>
+                        {t('nav.review')}
+                      </Nav.Link>
+                    </motion.div>
+                  </div>
+                )}
 
                 {/* More dropdown for additional links */}
                 <div className="nav-link-item">
@@ -586,31 +649,35 @@ const Navbar = () => {
                       className={`${['/schedule', '/review', '/competitions', '/settings', '/notifications', '/contact'].includes(location.pathname) ? 'nav-item-active' : ''}`}
                       menuVariant="dark"
                     >
-                <NavDropdown.Item
-                  as={Link}
-                  to="/schedule"
-                  active={location.pathname === '/schedule'}
-                  onClick={(e) => handleProtectedLink(e, '/schedule')}
-                  className="dropdown-item-custom"
-                >
-                  <div className="d-flex align-items-center">
-                    <i className="bi bi-calendar-week me-2 text-success"></i>
-                    <span className="dropdown-item-text">{t('nav.schedule')}</span>
-                  </div>
-                </NavDropdown.Item>
+                {(!isAuthenticated || effectiveRole !== 'student') && (
+                  <NavDropdown.Item
+                    as={Link}
+                    to="/schedule"
+                    active={location.pathname === '/schedule'}
+                    onClick={(e) => handleProtectedLink(e, '/schedule')}
+                    className="dropdown-item-custom"
+                  >
+                    <div className="d-flex align-items-center">
+                      <i className="bi bi-calendar-week me-2 text-success"></i>
+                      <span className="dropdown-item-text">{t('nav.schedule')}</span>
+                    </div>
+                  </NavDropdown.Item>
+                )}
 
-                <NavDropdown.Item
-                  as={Link}
-                  to="/review"
-                  active={location.pathname === '/review'}
-                  onClick={(e) => handleProtectedLink(e, '/review')}
-                  className="dropdown-item-custom"
-                >
-                  <div className="d-flex align-items-center">
-                    <i className="bi bi-journal-check me-2 text-success"></i>
-                    <span className="dropdown-item-text">{t('nav.review')}</span>
-                  </div>
-                </NavDropdown.Item>
+                {(!isAuthenticated || effectiveRole !== 'student') && (
+                  <NavDropdown.Item
+                    as={Link}
+                    to="/review"
+                    active={location.pathname === '/review'}
+                    onClick={(e) => handleProtectedLink(e, '/review')}
+                    className="dropdown-item-custom"
+                  >
+                    <div className="d-flex align-items-center">
+                      <i className="bi bi-journal-check me-2 text-success"></i>
+                      <span className="dropdown-item-text">{t('nav.review')}</span>
+                    </div>
+                  </NavDropdown.Item>
+                )}
 
                 <NavDropdown.Item
                   as={Link}
@@ -697,23 +764,65 @@ const Navbar = () => {
               </div>
             </Nav>
 
-            <Nav className="py-1">
+            <Nav className="py-1 align-items-lg-center gap-2">
+              {isRealAdmin && (
+                <NavDropdown
+                  title={
+                    <span className="d-inline-flex align-items-center gap-1 small">
+                      <i className="bi bi-eye text-warning"></i>
+                      <span>الوضع: {ROLE_LABELS[effectiveRole]}</span>
+                    </span>
+                  }
+                  id="mode-switcher-dropdown"
+                  menuVariant="dark"
+                  align="end"
+                >
+                  <NavDropdown.Header className="small text-warning">تبديل وضع العرض</NavDropdown.Header>
+                  <NavDropdown.Item
+                    active={effectiveRole === 'admin'}
+                    onClick={() => handleModeSwitch('admin')}
+                    className="dropdown-item-custom"
+                  >
+                    <i className="bi bi-shield-lock me-2 text-danger"></i>
+                    وضع المدير
+                  </NavDropdown.Item>
+                  <NavDropdown.Item
+                    active={effectiveRole === 'teacher'}
+                    onClick={() => handleModeSwitch('teacher')}
+                    className="dropdown-item-custom"
+                  >
+                    <i className="bi bi-person-badge me-2 text-success"></i>
+                    وضع المحفظ
+                  </NavDropdown.Item>
+                  <NavDropdown.Item
+                    active={effectiveRole === 'student'}
+                    onClick={() => handleModeSwitch('student')}
+                    className="dropdown-item-custom"
+                  >
+                    <i className="bi bi-mortarboard me-2 text-info"></i>
+                    وضع الطالب
+                  </NavDropdown.Item>
+                </NavDropdown>
+              )}
 
               {isAuthenticated ? (
                 <div className="d-flex align-items-center">
                   <Nav.Link
                     as={Link}
                     to="/profile"
-                    className="d-flex align-items-center text-light"
+                    className="d-flex align-items-center text-light gap-2"
                   >
                     {user?.profileImage ? (
-                      <div className="navbar-profile-image me-2">
+                      <div className="navbar-profile-image">
                         <img src={user.profileImage} alt={user.name} />
                       </div>
                     ) : (
-                      <i className="bi bi-person-circle me-2"></i>
+                      <i className="bi bi-person-circle"></i>
                     )}
                     <span>{user?.name || t('auth.user')}</span>
+                    <Badge bg={ROLE_BADGE_BG[effectiveRole] || 'secondary'} className="small">
+                      {ROLE_LABELS[effectiveRole] || 'طالب'}
+                    </Badge>
                   </Nav.Link>
                 </div>
               ) : (
@@ -730,8 +839,6 @@ const Navbar = () => {
           </BootstrapNavbar.Collapse>
         </Container>
       </BootstrapNavbar>
-
-      {/* النافذة المنبثقة تم إزالتها لأننا نوجه المستخدم مباشرة إلى صفحة تسجيل الدخول */}
     </>
   );
 };

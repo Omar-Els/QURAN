@@ -13,7 +13,8 @@
     "settings": "Settings",
     "notifications": "Notifications",
     "contact": "Contact Us",
-    "profile": "Profile"
+    "profile": "Profile",
+    "teachers": "Teachers"
   },
   "theme": {
     "darkMode": "Dark Mode",
@@ -27,8 +28,10 @@
     "password": "Password",
     "confirmPassword": "Confirm Password",
     "name": "Name",
-    "role": "Role",
+    "role": "Role / Mode",
     "admin": "Admin",
+    "teacher": "Teacher",
+    "student": "Student",
     "user": "Student",
     "forgotPassword": "Forgot Password?",
     "rememberMe": "Remember Me",

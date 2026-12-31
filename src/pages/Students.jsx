@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Container, Card, Button, Table, Form, Modal } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
   FadeInUp,
@@ -11,24 +11,35 @@ import {
 } from '../components/animations/AnimationUtils';
 import {
   getStudents,
+  getTeachers,
   saveStudent,
   deleteStudentCascade,
 } from '../services/firestoreService';
+import { getEffectiveRole } from '../features/auth/authSlice';
 
 const Students = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const authState = useSelector((state) => state.auth);
+  const { user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
+  const isRealAdmin = user?.role === 'admin';
 
   const [students, setStudents] = useState([]);
+  const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [teacherFilter, setTeacherFilter] = useState('all');
 
   useEffect(() => {
     let active = true;
     const loadStudents = async () => {
       setLoading(true);
       try {
-        const list = await getStudents();
-        if (active) setStudents(list);
+        const [list, teachersList] = await Promise.all([getStudents(), getTeachers()]);
+        if (active) {
+          setStudents(list);
+          setTeachers(teachersList);
+        }
       } catch (error) {
         console.error('Error loading students from Firestore:', error);
       } finally {
@@ -50,6 +61,7 @@ const Students = () => {
     age: '',
     level: '',
     memorizedParts: 0,
+    teacherId: '',
     profileImage: null,
   });
 
@@ -64,6 +76,7 @@ const Students = () => {
       age: '',
       level: '',
       memorizedParts: 0,
+      teacherId: effectiveRole === 'teacher' && !isRealAdmin ? user?.id || '' : '',
       profileImage: null,
     });
     setImagePreview(null);
@@ -71,6 +84,15 @@ const Students = () => {
 
   const handleShowAddModal = () => {
     setModalMode('add');
+    setFormData({
+      name: '',
+      phone: '',
+      age: '',
+      level: '',
+      memorizedParts: 0,
+      teacherId: effectiveRole === 'teacher' && !isRealAdmin ? user?.id || '' : '',
+      profileImage: null,
+    });
     setShowModal(true);
   };
 
@@ -105,6 +127,16 @@ const Students = () => {
     const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
     const calculatedProgress = Math.round((memorizedParts / 30) * 100);
 
+    let resolvedTeacherId = formData.teacherId || '';
+    let resolvedTeacherName = '';
+    if (effectiveRole === 'teacher' && !isRealAdmin) {
+      resolvedTeacherId = user?.id || '';
+      resolvedTeacherName = user?.name || '';
+    } else if (resolvedTeacherId) {
+      const matchedTeacher = teachers.find((tr) => String(tr.id) === String(resolvedTeacherId));
+      resolvedTeacherName = matchedTeacher?.name || '';
+    }
+
     try {
       if (modalMode === 'add') {
         const newStudent = {
@@ -115,6 +147,8 @@ const Students = () => {
           level: formData.level,
           memorizedParts,
           progress: calculatedProgress,
+          teacherId: resolvedTeacherId,
+          teacherName: resolvedTeacherName,
           lastSession: '-',
           nextSession: '-',
           joinDate: new Date().toISOString().split('T')[0],
@@ -134,6 +168,8 @@ const Students = () => {
           level: formData.level,
           memorizedParts,
           progress: calculatedProgress,
+          teacherId: resolvedTeacherId,
+          teacherName: resolvedTeacherName,
           profileImage: formData.profileImage,
           updatedAt: now,
         };
@@ -172,11 +208,32 @@ const Students = () => {
     }
   };
 
-  const filteredStudents = students.filter(student =>
-    student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    student.phone.includes(searchTerm) ||
-    (student.level && student.level.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const isTeacherPreviewFallback =
+    effectiveRole === 'teacher' &&
+    isRealAdmin &&
+    !students.some((s) => String(s.teacherId) === String(user?.id));
+
+  const roleScopedStudents =
+    effectiveRole === 'teacher' && !isTeacherPreviewFallback
+      ? students.filter((s) => String(s.teacherId) === String(user?.id))
+      : students;
+
+  const filteredStudents = roleScopedStudents.filter(student => {
+    const matchesSearch =
+      (student.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (student.phone || '').includes(searchTerm) ||
+      (student.level && student.level.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (student.teacherName && student.teacherName.toLowerCase().includes(searchTerm.toLowerCase()));
+
+    if (!matchesSearch) return false;
+
+    if (effectiveRole === 'admin' && teacherFilter !== 'all') {
+      if (teacherFilter === 'unassigned') return !student.teacherId;
+      return String(student.teacherId) === String(teacherFilter);
+    }
+
+    return true;
+  });
 
   return (
     <Container fluid>
@@ -185,10 +242,15 @@ const Students = () => {
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5 }}
       >
-        <div className="d-flex justify-content-between align-items-center mb-4">
-          <GradientText element="h2" className="mb-0">
-            {t('nav.students')}
-          </GradientText>
+        <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <div>
+            <GradientText element="h2" className="mb-0">
+              {effectiveRole === 'teacher' ? 'طلابي' : t('nav.students')}
+            </GradientText>
+            {effectiveRole === 'teacher' && !isTeacherPreviewFallback && (
+              <small className="text-muted">يُعرض هنا الطلاب المسجلون تحت إشرافك فقط</small>
+            )}
+          </div>
           <HoverElement>
             <motion.div whileTap={{ scale: 0.95 }}>
               <Button variant="primary" onClick={handleShowAddModal}>
@@ -207,11 +269,8 @@ const Students = () => {
           <Card className="mb-4 shadow-sm">
             <Card.Body>
               <Form>
-                <Form.Group>
-                  <motion.div
-                    whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}
-                    transition={{ duration: 0.3 }}
-                  >
+                <Row className="g-3">
+                  <Col md={effectiveRole === 'admin' ? 8 : 12}>
                     <Form.Control
                       type="text"
                       placeholder={t('students.search')}
@@ -219,8 +278,27 @@ const Students = () => {
                       onChange={(e) => setSearchTerm(e.target.value)}
                       className="border-primary"
                     />
-                  </motion.div>
-                </Form.Group>
+                  </Col>
+                  {effectiveRole === 'admin' && (
+                    <Col md={4}>
+                      <Form.Select
+                        value={teacherFilter}
+                        onChange={(e) => setTeacherFilter(e.target.value)}
+                        className="border-success"
+                      >
+                        <option value="all">جميع المحفظين ({students.length})</option>
+                        <option value="unassigned">
+                          بدون محفظ ({students.filter((s) => !s.teacherId).length})
+                        </option>
+                        {teachers.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            المحفظ: {tr.name}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    </Col>
+                  )}
+                </Row>
               </Form>
             </Card.Body>
           </Card>
@@ -233,6 +311,7 @@ const Students = () => {
                 <thead>
                   <tr>
                     <th className="fw-bold">{t('students.name')}</th>
+                    <th className="fw-bold">المحفظ المسؤول</th>
                     <th className="fw-bold">{t('students.phone')}</th>
                     <th className="fw-bold">العمر</th>
                     <th className="fw-bold">المستوى</th>
@@ -246,7 +325,7 @@ const Students = () => {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-5">
+                    <td colSpan="10" className="text-center py-5">
                       <div className="spinner-border text-success" role="status">
                         <span className="visually-hidden">{t('common.loading')}</span>
                       </div>
@@ -290,6 +369,13 @@ const Students = () => {
                             {student.name}
                           </Link>
                         </motion.div>
+                      </td>
+                      <td className="fw-medium">
+                        {student.teacherName ? (
+                          <Badge bg="success">{student.teacherName}</Badge>
+                        ) : (
+                          <Badge bg="warning" text="dark">غير معيّن</Badge>
+                        )}
                       </td>
                       <td className="fw-medium">{student.phone}</td>
                       <td className="fw-medium">
@@ -423,7 +509,7 @@ const Students = () => {
                     animate={{ opacity: 1 }}
                     transition={{ duration: 0.5 }}
                   >
-                    <td colSpan="9" className="text-center py-5">
+                    <td colSpan="10" className="text-center py-5">
                       <motion.div
                         initial={{ scale: 0.5, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
@@ -736,6 +822,33 @@ const Students = () => {
                     </div>
                   </Form.Group>
                 </motion.div>
+
+                {effectiveRole === 'admin' && (
+                  <Form.Group className="mb-3">
+                    <Form.Label className="fw-medium">
+                      <i className="bi bi-person-badge-fill me-1 text-success"></i>
+                      المحفظ المسؤول
+                    </Form.Label>
+                    <div className="input-group">
+                      <span className="input-group-text bg-success text-white">
+                        <i className="bi bi-person-badge"></i>
+                      </span>
+                      <Form.Select
+                        name="teacherId"
+                        value={formData.teacherId}
+                        onChange={handleChange}
+                        className="border-success"
+                      >
+                        <option value="">-- بدون محفظ (تعيين لاحقاً) --</option>
+                        {teachers.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.name}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    </div>
+                  </Form.Group>
+                )}
 
                 <motion.div
                   className="d-flex justify-content-end"

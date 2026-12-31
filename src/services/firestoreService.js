@@ -46,11 +46,31 @@ export const getUserByEmail = async (email) => {
   return { id: first.id, ...first.data() };
 };
 
+export const getUsers = async () => {
+  const snap = await getDocs(collection(db, 'users'));
+  return snap.docs.map((d) => {
+    const data = d.data();
+    const copy = { id: d.id, ...data };
+    delete copy.password;
+    delete copy.passwordHash;
+    return copy;
+  });
+};
+
+export const getTeachers = async () => {
+  const users = await getUsers();
+  return users.filter((u) => u.role === 'teacher');
+};
+
 export const saveUserProfile = async (uid, data) => {
   const docId = String(uid);
   const payload = sanitizeForFirestore({ ...data, id: docId });
   await setDoc(doc(db, 'users', docId), payload, { merge: true });
   return payload;
+};
+
+export const deleteUserProfile = async (uid) => {
+  await deleteDoc(doc(db, 'users', String(uid)));
 };
 
 // ---------------- Students ----------------
@@ -63,6 +83,17 @@ export const getStudents = async () => {
 export const getStudentById = async (id) => {
   const snap = await getDoc(doc(db, 'students', String(id)));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+};
+
+export const getStudentByUser = async (user) => {
+  if (!user) return null;
+  const students = await getStudents();
+  return (
+    students.find((s) => s.userId && String(s.userId) === String(user.id)) ||
+    students.find((s) => s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+    students.find((s) => s.name && user.name && s.name.trim() === user.name.trim()) ||
+    null
+  );
 };
 
 export const saveStudent = async (student) => {

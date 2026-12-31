@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { getReviews, saveReview, deleteReview } from '../services/firestoreService';
+import { getEffectiveRole } from '../features/auth/authSlice';
 
 const SURAHS = [
   { id: 1, name: 'الفاتحة', verses: 7 },
@@ -39,6 +41,9 @@ const SURAHS = [
 
 const Review = () => {
   const { t } = useTranslation();
+  const authState = useSelector((state) => state.auth);
+  const { user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
   const surahs = SURAHS;
 
   const [reviews, setReviews] = useState([]);
@@ -175,6 +180,10 @@ const Review = () => {
           toVerse,
           rating: parseInt(formData.rating, 10),
           notes: formData.notes,
+          userId: user?.id || '',
+          userName: user?.name || '',
+          userRole: effectiveRole,
+          teacherId: effectiveRole === 'teacher' ? user?.id || '' : '',
         };
         await saveReview(docPayload);
         setReviews(prev => [...prev, { ...docPayload, surah: selectedSurah }]);
@@ -188,6 +197,10 @@ const Review = () => {
           toVerse,
           rating: parseInt(formData.rating, 10),
           notes: formData.notes,
+          userId: selectedReview.userId || user?.id || '',
+          userName: selectedReview.userName || user?.name || '',
+          userRole: selectedReview.userRole || effectiveRole,
+          teacherId: selectedReview.teacherId || (effectiveRole === 'teacher' ? user?.id || '' : ''),
         };
         await saveReview(docPayload);
         setReviews(prev =>
@@ -213,9 +226,15 @@ const Review = () => {
     }
   };
 
-  const filteredReviews = reviews.filter(review =>
+  const roleScopedReviews =
+    effectiveRole === 'admin'
+      ? reviews
+      : reviews.filter((r) => !r.userId || String(r.userId) === String(user?.id));
+
+  const filteredReviews = roleScopedReviews.filter(review =>
     review.surah.name.includes(searchTerm) ||
-    review.notes.includes(searchTerm)
+    (review.notes || '').includes(searchTerm) ||
+    (review.userName || '').includes(searchTerm)
   );
 
   // Sort reviews by date (newest first)
@@ -268,7 +287,7 @@ const Review = () => {
                   <i className="bi bi-journal-check fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">إجمالي المراجعات</Card.Title>
                   <Card.Text className="fs-1 fw-bold text-body mt-2">
-                    {reviews.length}
+                    {roleScopedReviews.length}
                   </Card.Text>
                   <small className="text-muted">إجمالي عدد المراجعات المسجلة</small>
                 </Card.Body>
@@ -287,7 +306,7 @@ const Review = () => {
                   <i className="bi bi-calendar-check fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">مراجعات الشهر</Card.Title>
                   <Card.Text className="fs-1 fw-bold text-body mt-2">
-                    {reviews.filter(review => {
+                    {roleScopedReviews.filter(review => {
                       const reviewDate = new Date(review.date);
                       const now = new Date();
                       return reviewDate.getMonth() === now.getMonth() &&
@@ -311,8 +330,8 @@ const Review = () => {
                   <i className="bi bi-star-fill fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">متوسط التقييم</Card.Title>
                   <Card.Text className="fs-1 fw-bold text-body mt-2">
-                    {reviews.length > 0
-                      ? (reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1)
+                    {roleScopedReviews.length > 0
+                      ? (roleScopedReviews.reduce((sum, review) => sum + review.rating, 0) / roleScopedReviews.length).toFixed(1)
                       : '-'}
                   </Card.Text>
                   <small className="text-muted">متوسط تقييم المراجعات</small>
@@ -430,7 +449,14 @@ const Review = () => {
                           </td>
                           <td>
                             <span className="fw-medium">{review.surah.name}</span>
-                            <div className="small text-muted">سورة رقم {review.surah.id}</div>
+                            <div className="small text-muted">
+                              سورة رقم {review.surah.id}
+                              {effectiveRole === 'admin' && review.userName && (
+                                <Badge bg="secondary" className="ms-2">
+                                  {review.userName}
+                                </Badge>
+                              )}
+                            </div>
                           </td>
                           <td>
                             <div className="d-flex align-items-center">
