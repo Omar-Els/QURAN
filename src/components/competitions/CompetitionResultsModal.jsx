@@ -37,6 +37,8 @@ const CompetitionResultsModal = ({
   const [copiedId, setCopiedId] = useState(null);
   const [previewStudentId, setPreviewStudentId] = useState(null);
 
+  const competitionId = competition?.id ?? null;
+
   useEffect(() => {
     if (!show || !competition) return;
     setFeedback({ type: '', message: '' });
@@ -65,7 +67,9 @@ const CompetitionResultsModal = ({
     });
 
     setRows(initialRows);
-  }, [show, competition, students]);
+    // Re-initialize only when the modal opens or switches to another competition
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show, competitionId]);
 
   // Compute live percentages, grades, and rankings
   const computedRows = useMemo(() => {
