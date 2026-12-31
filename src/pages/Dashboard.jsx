@@ -656,12 +656,29 @@ const Dashboard = () => {
                   <Card.Body>
                     {studentPortalData?.myCompetitions.length > 0 ? (
                       <ul className="list-unstyled mb-0">
-                        {studentPortalData.myCompetitions.map((comp) => (
-                          <li key={comp.id} className="d-flex justify-content-between align-items-center py-2 border-bottom">
-                            <span className="fw-semibold">{comp.title}</span>
-                            <Badge bg="info">{comp.date || 'قريباً'}</Badge>
-                          </li>
-                        ))}
+                        {studentPortalData.myCompetitions.map((comp) => {
+                          const myRes = Array.isArray(comp.results)
+                            ? comp.results.find((r) => String(r.studentId) === String(studentProfile?.id))
+                            : null;
+                          return (
+                            <li key={comp.id} className="d-flex justify-content-between align-items-center py-2 border-bottom flex-wrap gap-1">
+                              <div>
+                                <span className="fw-semibold d-block">{comp.title}</span>
+                                <small className="text-muted">{comp.date || 'قريباً'}</small>
+                              </div>
+                              {myRes ? (
+                                <Badge bg="success">
+                                  {myRes.rawScore !== undefined && myRes.maxScore
+                                    ? `${myRes.rawScore}/${myRes.maxScore} (${myRes.percentage}%)`
+                                    : `${myRes.score}%`}
+                                  {myRes.grade ? ` — ${myRes.grade}` : ''}
+                                </Badge>
+                              ) : (
+                                <Badge bg="info">قريباً</Badge>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     ) : (
                       <p className="text-muted small text-center mb-0 py-2">
