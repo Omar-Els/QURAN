@@ -1,7 +1,7 @@
 {
   "app": {
-    "title": "Quran Memorization System",
-    "description": "Comprehensive system for Quran memorization"
+    "title": "Dar Al-Siddiq Abi Bakr",
+    "description": "Dawat Al-Haqq Association - Al-Zarqa Branch | Quran Memorization"
   },
   "nav": {
     "home": "Home",
@@ -42,7 +42,7 @@
     "haveAccount": "Already have an account?"
   },
   "dashboard": {
-    "welcome": "Welcome to Quran Memorization System",
+    "welcome": "Welcome to Dar Al-Siddiq Abi Bakr",
     "totalStudents": "Total Students",
     "todaySessions": "Today's Sessions",
     "upcomingSessions": "Upcoming Sessions",

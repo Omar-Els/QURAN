@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import { logout, setViewMode, getEffectiveRole } from '../features/auth/authSlice';
 import { getNotifications } from '../services/firestoreService';
 import { logoutFromFirebase } from '../services/authService';
+import siteLogo from '../assets/logo.png';
 
 // مكون شارة الإشعارات
 const NotificationBadge = () => {
@@ -190,36 +191,45 @@ const Navbar = () => {
     }
 
     .brand-text {
-      font-size: 1.2rem;
-      background: linear-gradient(45deg, #ffeb3b, #4caf50);
+      font-size: 1.15rem;
+      background: linear-gradient(45deg, #FCF9EF, #E8CF84, #C6A147);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      font-weight: bold;
-      text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.2);
+      font-weight: 700;
       transition: all 0.3s ease;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.3px;
+    }
+
+    .brand-subtitle {
+      font-size: 0.72rem;
+      color: rgba(252, 249, 239, 0.78);
+      display: block;
+      line-height: 1.1;
     }
 
     .navbar-brand-container {
       position: relative;
-      padding-right: 20px;
+      padding-right: 12px;
     }
 
     .quran-icon-wrapper {
       position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .quran-icon-wrapper::after {
       content: '';
       position: absolute;
-      top: -5px;
-      left: -5px;
-      right: -5px;
-      bottom: -5px;
+      top: -4px;
+      left: -4px;
+      right: -4px;
+      bottom: -4px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(255, 235, 59, 0.2) 0%, rgba(255, 235, 59, 0) 70%);
-      animation: pulse 2s infinite;
+      background: radial-gradient(circle, rgba(216, 185, 99, 0.28) 0%, rgba(216, 185, 99, 0) 70%);
+      animation: pulse 2.5s infinite;
       z-index: -1;
     }
 
@@ -229,8 +239,8 @@ const Navbar = () => {
         opacity: 0.5;
       }
       50% {
-        transform: scale(1.05);
-        opacity: 0.8;
+        transform: scale(1.06);
+        opacity: 0.85;
       }
       100% {
         transform: scale(0.95);
@@ -239,18 +249,17 @@ const Navbar = () => {
     }
 
     .navbar-separator {
-      height: 30px;
+      height: 32px;
       width: 1px;
-      background: linear-gradient(to bottom, rgba(76, 175, 80, 0), rgba(255, 235, 59, 0.6), rgba(76, 175, 80, 0));
-      margin: 0 15px;
-      box-shadow: 0 0 5px rgba(255, 235, 59, 0.3);
+      background: linear-gradient(to bottom, rgba(198, 161, 71, 0), rgba(216, 185, 99, 0.65), rgba(198, 161, 71, 0));
+      margin: 0 14px;
     }
 
     .navbar-links-wrapper {
       overflow-y: auto;
       max-height: calc(100vh - 60px);
-      -ms-overflow-style: none;  /* IE and Edge */
-      scrollbar-width: none;  /* Firefox */
+      -ms-overflow-style: none;
+      scrollbar-width: none;
     }
 
     .navbar-links-wrapper::-webkit-scrollbar {
@@ -264,7 +273,6 @@ const Navbar = () => {
       }
     }
 
-    /* تنسيق حاوية الروابط */
     .nav-links-container {
       display: flex;
       flex-direction: column;
@@ -272,7 +280,6 @@ const Navbar = () => {
       margin: 0;
     }
 
-    /* تنسيق حاوية الروابط للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-links-container {
         flex-direction: row;
@@ -283,47 +290,44 @@ const Navbar = () => {
 
     .nav-link-item {
       text-align: right;
-      padding: 5px 15px;
+      padding: 5px 12px;
       position: relative;
     }
 
-    /* تنسيق عنصر النافبار للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-link-item {
         text-align: center;
-        padding: 0 10px;
+        padding: 0 8px;
       }
     }
 
     .nav-link-item .nav-link {
-      padding: 8px 15px;
+      padding: 8px 14px;
       transition: all 0.3s ease;
       font-weight: 500;
-      border-radius: 5px;
+      border-radius: 6px;
       display: block;
       width: 100%;
       text-align: right;
-      color: rgba(255, 255, 255, 0.85) !important;
+      color: rgba(252, 249, 239, 0.88) !important;
     }
 
-    /* تنسيق الروابط للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-link-item .nav-link {
         text-align: center;
         padding: 8px 12px;
-        margin: 0 5px;
+        margin: 0 4px;
         width: auto;
       }
     }
 
     .nav-link-item .nav-link:hover {
-      color: #ffeb3b !important;
-      background-color: rgba(76, 175, 80, 0.15);
-      padding-right: 20px;
-      box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.1);
+      color: #E8CF84 !important;
+      background-color: rgba(198, 161, 71, 0.16);
+      padding-right: 18px;
+      box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.12);
     }
 
-    /* تأثير التحويم للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-link-item .nav-link:hover {
         padding-right: 12px;
@@ -332,15 +336,14 @@ const Navbar = () => {
     }
 
     .nav-link-item .nav-link i {
-      color: #4CAF50;
+      color: #D8B963;
       transition: all 0.3s ease;
     }
 
     .nav-link-item .nav-link:hover i {
-      color: #ffeb3b;
+      color: #FCF9EF;
     }
 
-    /* الفاصل الأفقي للشاشات الصغيرة */
     .nav-link-item:not(:last-child)::after {
       content: '';
       position: absolute;
@@ -348,10 +351,9 @@ const Navbar = () => {
       left: 15%;
       width: 70%;
       height: 1px;
-      background: linear-gradient(to right, rgba(76, 175, 80, 0), rgba(76, 175, 80, 0.3), rgba(76, 175, 80, 0));
+      background: linear-gradient(to right, rgba(198, 161, 71, 0), rgba(198, 161, 71, 0.32), rgba(198, 161, 71, 0));
     }
 
-    /* الفاصل العمودي للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-link-item:not(:last-child)::after {
         content: '';
@@ -362,19 +364,18 @@ const Navbar = () => {
         width: 1px;
         bottom: auto;
         left: auto;
-        background: linear-gradient(to bottom, rgba(76, 175, 80, 0), rgba(76, 175, 80, 0.3), rgba(76, 175, 80, 0));
+        background: linear-gradient(to bottom, rgba(198, 161, 71, 0), rgba(198, 161, 71, 0.35), rgba(198, 161, 71, 0));
       }
     }
 
     .nav-item-active {
-      color: #ffeb3b !important;
+      color: #E8CF84 !important;
       font-weight: bold;
       position: relative;
-      background-color: rgba(76, 175, 80, 0.2);
-      box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.1);
+      background-color: rgba(198, 161, 71, 0.2);
+      box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.14);
     }
 
-    /* مؤشر الرابط النشط للشاشات الصغيرة */
     .nav-item-active::after {
       content: '';
       display: block;
@@ -383,12 +384,10 @@ const Navbar = () => {
       top: 15%;
       width: 4px;
       height: 70%;
-      background: linear-gradient(to bottom, rgba(255, 235, 59, 0), rgba(255, 235, 59, 1), rgba(255, 235, 59, 0));
+      background: linear-gradient(to bottom, rgba(216, 185, 99, 0), #D8B963, rgba(216, 185, 99, 0));
       border-radius: 3px;
-      box-shadow: 0 0 5px rgba(255, 235, 59, 0.5);
     }
 
-    /* مؤشر الرابط النشط للشاشات الكبيرة */
     @media (min-width: 992px) {
       .nav-item-active::after {
         content: '';
@@ -400,17 +399,15 @@ const Navbar = () => {
         left: 15%;
         width: 70%;
         height: 3px;
-        background: linear-gradient(to right, rgba(255, 235, 59, 0), rgba(255, 235, 59, 1), rgba(255, 235, 59, 0));
+        background: linear-gradient(to right, rgba(216, 185, 99, 0), #D8B963, rgba(216, 185, 99, 0));
         border-radius: 3px;
-        box-shadow: 0 0 5px rgba(255, 235, 59, 0.5);
       }
     }
 
     .nav-item-active i {
-      color: #ffeb3b !important;
+      color: #E8CF84 !important;
     }
 
-    /* تنسيق زر لوحة التحكم */
     .dashboard-btn {
       position: relative;
       transition: all 0.3s ease;
@@ -418,7 +415,7 @@ const Navbar = () => {
     }
 
     .dashboard-btn:hover {
-      color: #4CAF50 !important;
+      color: #E8CF84 !important;
     }
 
     .dashboard-btn i {
@@ -429,15 +426,15 @@ const Navbar = () => {
       transform: rotate(90deg);
     }
 
-    /* إصلاح القائمة المنسدلة */
     .navbar-main .dropdown-menu {
       width: auto !important;
-      min-width: 200px !important;
+      min-width: 205px !important;
       max-width: 90vw !important;
       margin-top: 0.5rem !important;
       border-radius: 10px !important;
-      border: 1px solid rgba(255, 255, 255, 0.12) !important;
-      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3) !important;
+      border: 1px solid rgba(216, 185, 99, 0.32) !important;
+      background-color: #102B19 !important;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38) !important;
       overflow: hidden !important;
       padding: 0.5rem !important;
       z-index: 1050 !important;
@@ -454,29 +451,29 @@ const Navbar = () => {
     }
 
     .dropdown-item-custom {
-      border-radius: 5px;
+      border-radius: 6px;
       margin: 0.2rem 0;
       padding: 0.5rem 1rem;
-      transition: all 0.3s ease;
+      transition: all 0.25s ease;
       width: 100% !important;
       white-space: normal !important;
     }
 
     .dropdown-item-custom:hover {
-      background-color: rgba(76, 175, 80, 0.1);
+      background-color: rgba(198, 161, 71, 0.16);
     }
 
     .dropdown-item-custom.active {
-      background-color: rgba(76, 175, 80, 0.2);
+      background-color: rgba(198, 161, 71, 0.24);
     }
 
     .dropdown-item-custom.active .dropdown-item-text {
-      color: #4CAF50;
+      color: #E8CF84;
       font-weight: bold;
     }
 
     .logout-item:hover {
-      background-color: rgba(220, 53, 69, 0.1);
+      background-color: rgba(220, 53, 69, 0.14);
     }
 
     .language-switcher button {
@@ -496,33 +493,41 @@ const Navbar = () => {
         className={`navbar-main ${scrolled ? 'navbar-scrolled' : ''} ${visible ? 'navbar-visible' : 'navbar-hidden'}`}
         fixed="top"
         style={{
-          boxShadow: '0 2px 10px rgba(0, 0, 0, 0.3)',
-          background: 'linear-gradient(to bottom, #1a3a1a, #212529)'
+          boxShadow: '0 4px 18px rgba(10, 32, 17, 0.42)',
+          background: 'linear-gradient(135deg, #0E2F18 0%, #143E20 55%, #194825 100%)',
+          borderBottom: '2px solid rgba(198, 161, 71, 0.55)'
         }}
       >
         <Container fluid="lg" className="d-flex align-items-center">
           <div className="navbar-brand-container">
-            <BootstrapNavbar.Brand as={Link} to="/" className="d-flex align-items-center py-1">
+            <BootstrapNavbar.Brand as={Link} to="/" className="d-flex align-items-center py-1 gap-2">
               <motion.div
-                whileHover={{ rotate: [0, -10, 10, -10, 0], transition: { duration: 0.5 } }}
+                whileHover={{ scale: 1.08 }}
+                transition={{ type: "spring", stiffness: 360, damping: 14 }}
                 className="quran-icon-wrapper"
               >
-                <i className="bi bi-book-half me-2 fs-4" style={{ color: '#ffeb3b' }}></i>
+                <img
+                  src={siteLogo}
+                  alt="شعار دار الصديق أبي بكر"
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    objectFit: 'contain',
+                    filter: 'drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35))'
+                  }}
+                />
               </motion.div>
-              <motion.span
-                className="brand-text fw-bold d-none d-lg-inline"
-                whileHover={{ scale: 1.05 }}
-                transition={{ type: "spring", stiffness: 400, damping: 10 }}
-              >
-                {t('app.description')}
-              </motion.span>
-              <motion.span
-                className="brand-text fw-bold d-inline d-lg-none"
-                whileHover={{ scale: 1.05 }}
-                transition={{ type: "spring", stiffness: 400, damping: 10 }}
-              >
-                {t('app.title')}
-              </motion.span>
+              <div className="d-flex flex-column">
+                <motion.span
+                  className="brand-text fw-bold"
+                  whileHover={{ scale: 1.02 }}
+                >
+                  {t('app.title')}
+                </motion.span>
+                <span className="brand-subtitle d-none d-xl-block">
+                  جمعية دعوة الحق — فرع الزرقا
+                </span>
+              </div>
             </BootstrapNavbar.Brand>
           </div>
 

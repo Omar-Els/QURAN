@@ -10,6 +10,7 @@ import {
   ParticleEffect,
   RadialGlowEffect,
 } from '../animations/AnimationUtils';
+import siteLogo from '../../assets/logo.png';
 
 const AuthLayout = () => {
   const { t, i18n } = useTranslation();
@@ -56,8 +57,15 @@ const AuthLayout = () => {
       {/* Simple Navbar for Auth Pages */}
       <Navbar bg="transparent" expand="md" className="auth-navbar">
         <Container>
-          <Navbar.Brand as={Link} to="/" className="d-flex align-items-center">
-            <span className="brand-text">{t('app.title')}</span>
+          <Navbar.Brand as={Link} to="/" className="d-flex align-items-center gap-2">
+            <img
+              src={siteLogo}
+              alt="شعار دار الصديق أبي بكر"
+              style={{ width: '40px', height: '40px', objectFit: 'contain' }}
+            />
+            <span className="brand-text fw-bold" style={{ color: 'var(--primary-color)' }}>
+              {t('app.title')}
+            </span>
           </Navbar.Brand>
 
           <Navbar.Toggle aria-controls="auth-navbar-nav" />
@@ -112,10 +120,10 @@ const AuthLayout = () => {
         >
           <ParticleEffect
             count={15}
-            color="rgba(76, 175, 80, 0.3)"
+            color="rgba(198, 161, 71, 0.35)"
           />
           <RadialGlowEffect
-            color="rgba(76, 175, 80, 0.15)"
+            color="rgba(198, 161, 71, 0.16)"
             style={{ width: '100%', height: '100%' }}
           />
         </motion.div>

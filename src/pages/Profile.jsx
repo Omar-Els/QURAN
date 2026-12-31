@@ -78,7 +78,7 @@ const Profile = () => {
                       className="profile-image"
                     />
                   ) : (
-                    <i className="bi bi-person-circle" style={{ fontSize: '5rem', color: '#4CAF50' }}></i>
+                    <i className="bi bi-person-circle" style={{ fontSize: '5rem', color: '#194825' }}></i>
                   )}
                 </div>
                 <h3 className="mb-2">{userData.name}</h3>
@@ -231,7 +231,7 @@ const Profile = () => {
                         y: 0,
                         transition: { duration: 0.5 }
                       }}
-                      whileHover={{ color: "#4CAF50" }}
+                      whileHover={{ color: "#194825" }}
                     >
                       <motion.i
                         className="bi bi-info-circle me-1"
@@ -242,7 +242,7 @@ const Profile = () => {
                       ></motion.i>
                       لم يتم إضافة روابط التواصل الاجتماعي. يمكنك إضافتها من صفحة <motion.span
                         whileHover={{
-                          color: "#4CAF50",
+                          color: "#194825",
                           fontWeight: "bold",
                           textDecoration: "underline"
                         }}

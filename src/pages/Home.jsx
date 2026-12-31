@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Container, Row, Col, Card, Button } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Badge } from 'react-bootstrap';
 import { useSelector } from 'react-redux';
 import { motion } from 'framer-motion';
-import quranIllustration from '../assets/quran-illustration.js';
+import siteLogo from '../assets/logo.png';
 
 const Home = () => {
   const { t } = useTranslation();
@@ -39,7 +39,7 @@ const Home = () => {
 
   // Animation variants
   const quranAnimationVariants = {
-    hidden: { opacity: 0, scale: 0.8, y: 20 },
+    hidden: { opacity: 0, scale: 0.85, y: 20 },
     visible: {
       opacity: 1,
       scale: 1,
@@ -52,9 +52,9 @@ const Home = () => {
   };
 
   const floatingAnimation = {
-    y: [0, -15, 0],
+    y: [0, -10, 0],
     transition: {
-      duration: 3,
+      duration: 3.5,
       repeat: Infinity,
       repeatType: "reverse",
       ease: "easeInOut"
@@ -62,13 +62,13 @@ const Home = () => {
   };
 
   const glowAnimation = {
-    boxShadow: [
-      "0 0 10px rgba(76, 175, 80, 0.3)",
-      "0 0 20px rgba(76, 175, 80, 0.5)",
-      "0 0 10px rgba(76, 175, 80, 0.3)"
+    filter: [
+      "drop-shadow(0 8px 18px rgba(20, 62, 32, 0.25))",
+      "drop-shadow(0 12px 28px rgba(198, 161, 71, 0.45))",
+      "drop-shadow(0 8px 18px rgba(20, 62, 32, 0.25))"
     ],
     transition: {
-      duration: 2,
+      duration: 2.8,
       repeat: Infinity,
       repeatType: "reverse"
     }
@@ -76,20 +76,33 @@ const Home = () => {
 
   return (
     <Container className="py-5">
-      <Row className="align-items-center mb-5">
+      <Row className="align-items-center mb-5 g-4">
         <Col lg={6}>
           <motion.div
-            initial={{ opacity: 0, x: -50 }}
+            initial={{ opacity: 0, x: -40 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
           >
+            <Badge
+              className="mb-3 px-3 py-2 fw-semibold"
+              style={{
+                backgroundColor: 'rgba(198, 161, 71, 0.16)',
+                color: 'var(--primary-dark)',
+                border: '1px solid rgba(198, 161, 71, 0.55)',
+                fontSize: '0.9rem',
+              }}
+            >
+              <i className="bi bi-stars me-2" style={{ color: '#C6A147' }}></i>
+              جمعية دعوة الحق — فرع الزرقا
+            </Badge>
+
             <motion.h1
               className="display-4 fw-bold"
               initial={{ backgroundPosition: "0% 50%" }}
               animate={{ backgroundPosition: ["0% 50%", "100% 50%", "0% 50%"] }}
               transition={{ duration: 5, repeat: Infinity, repeatType: "reverse" }}
               style={{
-                backgroundImage: "linear-gradient(45deg, #1e7b3a, #4caf50, #1e7b3a)",
+                backgroundImage: "linear-gradient(45deg, #143E20, #C6A147, #1C522B)",
                 backgroundSize: "200% auto",
                 WebkitBackgroundClip: "text",
                 WebkitTextFillColor: "transparent",
@@ -100,7 +113,7 @@ const Home = () => {
               {t('app.title')}
             </motion.h1>
             <motion.p
-              className="lead"
+              className="lead text-muted"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.8, delay: 0.3 }}
@@ -108,23 +121,20 @@ const Home = () => {
               {t('app.description')}
             </motion.p>
             <motion.div
-              className="d-flex gap-3 mt-4 position-relative"
+              className="d-flex gap-3 mt-4 position-relative flex-wrap"
               style={{ zIndex: 3 }}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.6 }}
+              transition={{ duration: 0.5, delay: 0.5 }}
             >
               <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
                 <Button
                   variant="primary"
                   size="lg"
                   onClick={() => {
-                    // التحقق من حالة تسجيل الدخول
                     if (!isAuthenticated) {
-                      // توجيه المستخدم إلى صفحة تسجيل الدخول إذا لم يكن مسجلاً
                       navigate('/login');
                     } else {
-                      // توجيه المستخدم إلى لوحة التحكم إذا كان مسجلاً
                       navigate('/dashboard');
                     }
                   }}
@@ -133,6 +143,18 @@ const Home = () => {
                   {t('nav.dashboard')}
                 </Button>
               </motion.div>
+              {!isAuthenticated && (
+                <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                  <Button
+                    variant="outline-primary"
+                    size="lg"
+                    onClick={() => navigate('/register')}
+                  >
+                    <i className="bi bi-person-plus me-2"></i>
+                    {t('auth.register')}
+                  </Button>
+                </motion.div>
+              )}
             </motion.div>
           </motion.div>
         </Col>
@@ -148,27 +170,28 @@ const Home = () => {
                 animate={floatingAnimation}
                 className="position-relative d-inline-block p-4 rounded-circle"
                 style={{
-                  background: 'radial-gradient(circle, rgba(76, 175, 80, 0.2) 0%, rgba(30, 123, 58, 0.08) 65%, transparent 100%)'
+                  background: 'radial-gradient(circle, rgba(252, 249, 239, 0.85) 0%, rgba(198, 161, 71, 0.22) 52%, rgba(20, 62, 32, 0.08) 72%, transparent 100%)',
+                  border: '2px solid rgba(198, 161, 71, 0.35)'
                 }}
               >
                 <motion.img
-                  src={quranIllustration}
-                  alt="Quran Illustration"
-                  width={260}
-                  height={260}
-                  className="img-fluid rounded quran-hero-illustration"
-                  style={{ width: '260px', height: '260px', objectFit: 'contain', zIndex: 2, position: 'relative' }}
+                  src={siteLogo}
+                  alt="شعار دار الصديق أبي بكر - جمعية دعوة الحق فرع الزرقا"
+                  width={300}
+                  height={300}
+                  className="img-fluid brand-crest-hero"
+                  style={{ width: '300px', height: '300px', objectFit: 'contain', zIndex: 2, position: 'relative' }}
                   animate={glowAnimation}
-                  whileHover={{ scale: 1.05, transition: { duration: 0.3 } }}
+                  whileHover={{ scale: 1.04, transition: { duration: 0.3 } }}
                 />
                 <motion.div
                   className="quran-light-effect"
                   initial={{ opacity: 0 }}
                   animate={{
-                    opacity: [0.2, 0.5, 0.2],
-                    scale: [1, 1.1, 1],
+                    opacity: [0.22, 0.5, 0.22],
+                    scale: [1, 1.08, 1],
                     transition: {
-                      duration: 3,
+                      duration: 3.5,
                       repeat: Infinity,
                       repeatType: "reverse"
                     }
@@ -178,9 +201,9 @@ const Home = () => {
                     top: '50%',
                     left: '50%',
                     transform: 'translate(-50%, -50%)',
-                    width: '80%',
-                    height: '80%',
-                    background: 'radial-gradient(circle, rgba(76, 175, 80, 0.3) 0%, rgba(76, 175, 80, 0) 70%)',
+                    width: '85%',
+                    height: '85%',
+                    background: 'radial-gradient(circle, rgba(198, 161, 71, 0.28) 0%, rgba(20, 62, 32, 0) 70%)',
                     borderRadius: '50%',
                     pointerEvents: 'none',
                     zIndex: 1
@@ -205,23 +228,23 @@ const Home = () => {
                     key={index}
                     style={{
                       position: 'absolute',
-                      width: Math.random() * 10 + 5,
-                      height: Math.random() * 10 + 5,
+                      width: (index % 2 === 0 ? 10 : 7),
+                      height: (index % 2 === 0 ? 10 : 7),
                       borderRadius: '50%',
-                      backgroundColor: 'rgba(76, 175, 80, 0.5)',
-                      top: `${Math.random() * 100}%`,
-                      left: `${Math.random() * 100}%`
+                      backgroundColor: index % 2 === 0 ? 'rgba(198, 161, 71, 0.65)' : 'rgba(25, 72, 37, 0.45)',
+                      top: `${15 + index * 17}%`,
+                      left: `${12 + index * 18}%`
                     }}
                     animate={{
-                      y: [0, -100],
-                      x: [0, Math.random() * 50 - 25],
+                      y: [0, -80],
+                      x: [0, index % 2 === 0 ? 18 : -18],
                       opacity: [0, 1, 0],
                       scale: [0, 1, 0]
                     }}
                     transition={{
-                      duration: Math.random() * 3 + 2,
+                      duration: 3 + index * 0.5,
                       repeat: Infinity,
-                      delay: Math.random() * 5
+                      delay: index * 0.8
                     }}
                   />
                 ))}
@@ -263,32 +286,32 @@ const Home = () => {
               left: 0,
               right: 0,
               bottom: 0,
-              background: 'radial-gradient(circle at center, rgba(76, 175, 80, 0.1) 0%, rgba(76, 175, 80, 0) 70%)',
+              background: 'radial-gradient(circle at center, rgba(198, 161, 71, 0.14) 0%, rgba(198, 161, 71, 0) 70%)',
               backgroundSize: '200% 200%'
             }}
           />
-          {[...Array(10)].map((_, i) => (
+          {[...Array(8)].map((_, i) => (
             <motion.div
               key={i}
               style={{
                 position: 'absolute',
-                width: Math.random() * 8 + 4,
-                height: Math.random() * 8 + 4,
+                width: i % 2 === 0 ? 9 : 6,
+                height: i % 2 === 0 ? 9 : 6,
                 borderRadius: '50%',
-                backgroundColor: 'rgba(76, 175, 80, 0.3)',
-                top: `${Math.random() * 100}%`,
-                left: `${Math.random() * 100}%`
+                backgroundColor: i % 2 === 0 ? 'rgba(198, 161, 71, 0.35)' : 'rgba(25, 72, 37, 0.25)',
+                top: `${10 + i * 11}%`,
+                left: `${8 + i * 12}%`
               }}
               animate={{
-                y: [0, Math.random() * -100],
-                x: [0, Math.random() * 50 - 25],
+                y: [0, -70],
+                x: [0, i % 2 === 0 ? 15 : -15],
                 opacity: [0, 0.7, 0],
                 scale: [0, 1, 0]
               }}
               transition={{
-                duration: Math.random() * 3 + 2,
+                duration: 3 + i * 0.4,
                 repeat: Infinity,
-                delay: Math.random() * 5
+                delay: i * 0.6
               }}
             />
           ))}
@@ -300,12 +323,12 @@ const Home = () => {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8 }}
           whileInView={{
-            scale: [1, 1.05, 1],
+            scale: [1, 1.04, 1],
             transition: { duration: 1.5 }
           }}
           viewport={{ once: false, amount: 0.8 }}
           style={{
-            backgroundImage: "linear-gradient(45deg, #1e7b3a, #4caf50, #1e7b3a)",
+            backgroundImage: "linear-gradient(45deg, #143E20, #C6A147, #1C522B)",
             backgroundSize: "200% auto",
             WebkitBackgroundClip: "text",
             WebkitTextFillColor: "transparent",
@@ -324,7 +347,7 @@ const Home = () => {
             }}
             style={{
               display: 'inline-block',
-              backgroundImage: "linear-gradient(45deg, #1e7b3a, #4caf50, #1e7b3a)",
+              backgroundImage: "linear-gradient(45deg, #143E20, #C6A147, #1C522B)",
               backgroundSize: "200% auto",
               WebkitBackgroundClip: "text",
               WebkitTextFillColor: "transparent",
@@ -342,7 +365,7 @@ const Home = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.5 }}
           whileHover={{
-            scale: 1.05,
+            scale: 1.03,
             transition: { duration: 0.2 }
           }}
         >
@@ -363,16 +386,13 @@ const Home = () => {
                 whileHover={{
                   y: -10,
                   transition: { duration: 0.3 },
-                  boxShadow: "0 10px 25px rgba(76, 175, 80, 0.2)"
+                  boxShadow: "0 12px 26px rgba(198, 161, 71, 0.24)"
                 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={() => {
-                  // التحقق من حالة تسجيل الدخول
                   if (!isAuthenticated) {
-                    // توجيه المستخدم إلى صفحة تسجيل الدخول إذا لم يكن مسجلاً
                     navigate('/login');
                   } else {
-                    // توجيه المستخدم إلى الصفحة المطلوبة إذا كان مسجلاً
                     navigate(feature.path);
                   }
                 }}
@@ -383,7 +403,7 @@ const Home = () => {
                     className="feature-card-background"
                     initial={{ opacity: 0 }}
                     animate={{
-                      opacity: [0.05, 0.1, 0.05],
+                      opacity: [0.05, 0.12, 0.05],
                       transition: {
                         duration: 3,
                         repeat: Infinity,
@@ -397,7 +417,7 @@ const Home = () => {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      background: `radial-gradient(circle at ${index % 2 === 0 ? 'top right' : 'bottom left'}, rgba(76, 175, 80, 0.2) 0%, rgba(76, 175, 80, 0) 70%)`,
+                      background: `radial-gradient(circle at ${index % 2 === 0 ? 'top right' : 'bottom left'}, rgba(198, 161, 71, 0.22) 0%, rgba(20, 62, 32, 0) 70%)`,
                       zIndex: 0
                     }}
                   />
@@ -408,7 +428,7 @@ const Home = () => {
                         whileHover={{
                           scale: 1.2,
                           rotate: 5,
-                          color: "#1e7b3a"
+                          color: "#C6A147"
                         }}
                         animate={{
                           y: [0, -5, 0],
@@ -431,7 +451,7 @@ const Home = () => {
                         <motion.div
                           whileHover={{
                             scale: 1.03,
-                            color: "#1e7b3a",
+                            color: "#143E20",
                             transition: { duration: 0.2 }
                           }}
                           className="text-center"
@@ -443,7 +463,7 @@ const Home = () => {
                           animate={{ opacity: 1 }}
                           transition={{ delay: 0.5 + index * 0.1, duration: 0.5 }}
                           whileHover={{
-                            backgroundColor: "rgba(76, 175, 80, 0.05)",
+                            backgroundColor: "rgba(198, 161, 71, 0.08)",
                             borderRadius: "4px",
                             padding: "4px",
                             margin: "-4px",
@@ -485,21 +505,21 @@ const Home = () => {
                           key={i}
                           style={{
                             position: 'absolute',
-                            width: Math.random() * 6 + 3,
-                            height: Math.random() * 6 + 3,
+                            width: 5 + i * 2,
+                            height: 5 + i * 2,
                             borderRadius: '50%',
-                            backgroundColor: 'rgba(76, 175, 80, 0.3)',
-                            top: `${Math.random() * 100}%`,
-                            left: `${Math.random() * 100}%`
+                            backgroundColor: 'rgba(198, 161, 71, 0.35)',
+                            top: `${25 + i * 25}%`,
+                            left: `${20 + i * 25}%`
                           }}
                           animate={{
-                            y: [0, -50],
-                            x: [0, Math.random() * 30 - 15],
+                            y: [0, -45],
+                            x: [0, i % 2 === 0 ? 12 : -12],
                             opacity: [0, 0.7, 0],
                             scale: [0, 1, 0]
                           }}
                           transition={{
-                            duration: Math.random() * 2 + 2,
+                            duration: 2.4 + i * 0.6,
                             repeat: Infinity,
                             delay: Math.random() * 5 + index
                           }}

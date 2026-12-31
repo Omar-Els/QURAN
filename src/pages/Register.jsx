@@ -7,6 +7,7 @@ import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap'
 import { registerStart, registerSuccess, registerFailure, clearAuthError } from '../features/auth/authSlice';
 import { registerWithFirebase } from '../services/authService';
 import { getTeachers } from '../services/firestoreService';
+import siteLogo from '../assets/logo.png';
 
 const ROLE_OPTIONS = [
   { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'إدارة المركز والمحفظين' },
@@ -127,13 +128,13 @@ const Register = () => {
         <Card className="auth-card shadow border-0">
           <div className="auth-card-header">
             <div className="auth-icon">
-              <i className="bi bi-person-plus"></i>
+              <img src={siteLogo} alt="شعار دار الصديق أبي بكر" className="auth-logo-img" />
             </div>
-            <h2 className="fw-bold mt-3">
+            <h2 className="fw-bold mt-2">
               {t('auth.register')}
             </h2>
-            <p className="text-muted">
-              {t('app.description')}
+            <p className="text-muted mb-0">
+              {t('app.title')} — {t('app.description')}
             </p>
           </div>
           <Card.Body>
