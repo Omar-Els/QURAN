@@ -12,6 +12,7 @@ import {
 
 import { loginStart, loginSuccess, loginFailure, setViewMode, clearAuthError } from '../features/auth/authSlice';
 import { loginWithFirebase } from '../services/authService';
+import siteLogo from '../assets/logo.png';
 
 const ROLE_OPTIONS = [
   { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'متابعة المحفظين والطلاب' },
@@ -85,22 +86,19 @@ const Login = () => {
           >
             <motion.div
               className="auth-icon"
-              initial={{ scale: 0.5, opacity: 0 }}
+              initial={{ scale: 0.7, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              transition={{ delay: 0.2, duration: 0.5 }}
-              whileHover={{
-                rotate: [0, -10, 10, -10, 0],
-                transition: { duration: 0.5 }
-              }}
+              transition={{ delay: 0.15, duration: 0.45 }}
+              whileHover={{ scale: 1.06 }}
             >
-              <i className="bi bi-book-half"></i>
+              <img src={siteLogo} alt="شعار دار الصديق أبي بكر" className="auth-logo-img" />
             </motion.div>
-            <GradientText element="h2" className="fw-bold mt-3">
+            <GradientText element="h2" className="fw-bold mt-2">
               {t('auth.login')}
             </GradientText>
-            <FadeIn delay={0.4}>
-              <p className="text-muted">
-                {t('app.description')}
+            <FadeIn delay={0.3}>
+              <p className="text-muted mb-0">
+                {t('app.title')} — {t('app.description')}
               </p>
             </FadeIn>
           </motion.div>
@@ -152,7 +150,7 @@ const Login = () => {
                       <div className="input-group">
                         <motion.span
                           className="input-group-text"
-                          whileHover={{ backgroundColor: "#1e7b3a", color: "#fff" }}
+                          whileHover={{ backgroundColor: "#194825", color: "#D8B963" }}
                         >
                           <i className="bi bi-envelope"></i>
                         </motion.span>
@@ -176,7 +174,7 @@ const Login = () => {
                       <div className="input-group">
                         <motion.span
                           className="input-group-text"
-                          whileHover={{ backgroundColor: "#1e7b3a", color: "#fff" }}
+                          whileHover={{ backgroundColor: "#194825", color: "#D8B963" }}
                         >
                           <i className="bi bi-lock"></i>
                         </motion.span>

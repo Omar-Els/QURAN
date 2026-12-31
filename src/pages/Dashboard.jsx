@@ -397,8 +397,8 @@ const Dashboard = () => {
                 <div
                   className="d-inline-flex align-items-center p-2 px-3 rounded-3 mt-1"
                   style={{
-                    background: 'linear-gradient(145deg, rgba(76, 175, 80, 0.12), rgba(33, 37, 41, 0.15))',
-                    border: '1px solid rgba(76, 175, 80, 0.25)',
+                    background: 'linear-gradient(145deg, rgba(198, 161, 71, 0.14), rgba(20, 62, 32, 0.12))',
+                    border: '1px solid rgba(198, 161, 71, 0.4)',
                   }}
                 >
                   <div className="me-3">
@@ -415,7 +415,8 @@ const Dashboard = () => {
                         style={{
                           width: '44px',
                           height: '44px',
-                          background: 'linear-gradient(145deg, #4caf50, #1e7b3a)',
+                          background: 'linear-gradient(145deg, #194825, #143E20)',
+                          border: '2px solid #C6A147',
                         }}
                       >
                         <i className="bi bi-person-fill fs-4"></i>

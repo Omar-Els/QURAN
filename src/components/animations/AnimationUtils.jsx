@@ -74,12 +74,12 @@ export const floatingAnimation = {
 // تأثيرات التوهج
 export const glowAnimation = {
   boxShadow: [
-    "0 0 5px rgba(76, 175, 80, 0.3)",
-    "0 0 10px rgba(76, 175, 80, 0.5)",
-    "0 0 5px rgba(76, 175, 80, 0.3)"
+    "0 0 6px rgba(198, 161, 71, 0.28)",
+    "0 0 14px rgba(198, 161, 71, 0.52)",
+    "0 0 6px rgba(198, 161, 71, 0.28)"
   ],
   transition: {
-    duration: 1.5,
+    duration: 1.8,
     repeat: Infinity,
     repeatType: "reverse"
   }
@@ -87,7 +87,7 @@ export const glowAnimation = {
 
 // تأثيرات التدرج اللوني المتحرك
 export const gradientTextStyle = {
-  backgroundImage: "linear-gradient(45deg, #1e7b3a, #4caf50, #1e7b3a)",
+  backgroundImage: "linear-gradient(45deg, #143E20, #C6A147, #1C522B)",
   backgroundSize: "200% auto",
   WebkitBackgroundClip: "text",
   WebkitTextFillColor: "transparent",

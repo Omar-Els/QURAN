@@ -552,8 +552,9 @@ const Review = () => {
               transform: translateY(-50%);
               width: 40px;
               height: 40px;
-              background-color: rgba(76, 175, 80, 0.1);
-              color: #4CAF50;
+              background-color: rgba(198, 161, 71, 0.16);
+              color: #143E20;
+              border: 1px solid rgba(198, 161, 71, 0.45);
               border-radius: 50%;
               display: flex;
               align-items: center;

@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 import Navbar from '../Navbar';
 import FixedButtons from '../FixedButtons';
+import siteLogo from '../../assets/logo.png';
 
 const MainLayout = () => {
   const location = useLocation();
@@ -65,7 +66,6 @@ const MainLayout = () => {
                 variants={pageVariants}
                 className="page-transition-wrapper"
               >
-                {/* تم تعطيل تأثير الجزيئات لتحسين الأداء */}
                 <Outlet />
               </motion.div>
             )}
@@ -76,9 +76,19 @@ const MainLayout = () => {
           <div className="container">
             <div className="row">
               <div className="col-md-4 mb-4 mb-md-0">
-                <h5 className="footer-heading">نظام متكامل لتحفيظ القرآن الكريم</h5>
+                <div className="d-flex align-items-center gap-3 mb-3">
+                  <img
+                    src={siteLogo}
+                    alt="شعار دار الصديق أبي بكر"
+                    className="footer-logo-img"
+                  />
+                  <div>
+                    <h5 className="footer-heading mb-1 pb-1">دار الصديق أبي بكر</h5>
+                    <small className="text-muted fw-semibold">جمعية دعوة الحق — فرع الزرقا</small>
+                  </div>
+                </div>
                 <p className="footer-description">
-                  نظام شامل لإدارة حلقات تحفيظ القرآن الكريم مع ميزات متعددة لتسهيل عملية الحفظ والمراجعة وإدارة الطلاب.
+                  منصة شاملة لإدارة حلقات تحفيظ القرآن الكريم ومتابعة أعمال المحفظين وتقدم الطلاب والمراجعة والمسابقات.
                 </p>
               </div>
 
@@ -105,14 +115,14 @@ const MainLayout = () => {
               <div className="col-md-4">
                 <h5 className="footer-heading">تواصل معنا</h5>
                 <ul className="footer-contact">
-                  <li><i className="bi bi-envelope me-2"></i> info@quran-system.com</li>
-                  <li><i className="bi bi-telephone me-2"></i> +966 123 456 789</li>
-                  <li><i className="bi bi-geo-alt me-2"></i> المملكة العربية السعودية، الرياض</li>
+                  <li><i className="bi bi-building me-2"></i> جمعية دعوة الحق — فرع الزرقا</li>
+                  <li><i className="bi bi-book me-2"></i> دار الصديق أبي بكر لتحفيظ القرآن الكريم</li>
+                  <li><i className="bi bi-chat-dots me-2"></i> <Link to="/contact" className="text-decoration-none">صفحة التواصل والدعم</Link></li>
                 </ul>
                 <div className="social-icons mt-3">
                   <a href="#" className="social-icon"><i className="bi bi-facebook"></i></a>
-                  <a href="#" className="social-icon"><i className="bi bi-twitter"></i></a>
-                  <a href="#" className="social-icon"><i className="bi bi-instagram"></i></a>
+                  <a href="#" className="social-icon"><i className="bi bi-whatsapp"></i></a>
+                  <a href="#" className="social-icon"><i className="bi bi-telegram"></i></a>
                   <a href="#" className="social-icon"><i className="bi bi-youtube"></i></a>
                 </div>
               </div>
@@ -122,11 +132,10 @@ const MainLayout = () => {
               <hr />
               <div className="d-flex justify-content-between align-items-center flex-wrap">
                 <p className="mb-0">
-                  &copy; {new Date().getFullYear()} نظام متكامل لتحفيظ القرآن الكريم - جميع الحقوق محفوظة
+                  &copy; {new Date().getFullYear()} دار الصديق أبي بكر | جمعية دعوة الحق - فرع الزرقا — جميع الحقوق محفوظة
                 </p>
                 <div className="footer-bottom-links">
-                  <Link to="/privacy" className="me-3">سياسة الخصوصية</Link>
-                  <Link to="/terms" className="me-3">الشروط والأحكام</Link>
+                  <Link to="/contact" className="me-3">تواصل معنا</Link>
                 </div>
               </div>
             </div>

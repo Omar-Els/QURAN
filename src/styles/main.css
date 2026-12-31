@@ -2,28 +2,58 @@
 
 :root,
 [data-bs-theme="light"] {
-  --primary-color: #1e7b3a;
-  --primary-dark: #155d2d;
-  --primary-light: #2a9949;
-  --secondary-color: #1a1a1a;
-  --accent-color: #4caf50;
-  --bg-color: #f4f7f5;
-  --surface-color: #ffffff;
-  --text-color: #212529;
-  --text-light: #6c757d;
-  --border-color: #dee2e6;
-  --success-color: #2e7d32;
-  --danger-color: #dc3545;
-  --warning-color: #ed6c02;
-  --info-color: #0288d1;
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.12);
-  --shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.16);
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
+  /* Dar Al-Siddiq Abi Bakr — Heritage Emerald, Royal Gold & Warm Ivory Palette */
+  --primary-color: #194825;
+  --primary-dark: #143E20;
+  --primary-light: #2A6438;
+  --leaf-color: #4B703E;
+  --gold-color: #C6A147;
+  --gold-light: #D8B963;
+  --gold-dark: #9B7B2B;
+  --cream-color: #FCF9EF;
+  --cream-subtle: #F1ECDC;
+  --secondary-color: #143E20;
+  --accent-color: #C6A147;
+  --bg-color: #F7F4EA;
+  --surface-color: #FFFDF7;
+  --text-color: #162B1D;
+  --text-light: #526758;
+  --border-color: #E2DCC7;
+  --success-color: #1C522B;
+  --danger-color: #B42318;
+  --warning-color: #C6A147;
+  --info-color: #2B6B5A;
+  --shadow-sm: 0 2px 6px rgba(20, 62, 32, 0.08);
+  --shadow-md: 0 4px 14px rgba(20, 62, 32, 0.12);
+  --shadow-lg: 0 10px 26px rgba(20, 62, 32, 0.18);
+  --radius-sm: 0.35rem;
+  --radius-md: 0.65rem;
   --radius-lg: 1rem;
   --sidebar-width: 250px;
   --sidebar-collapsed-width: 70px;
+
+  /* Bootstrap 5 semantic harmonization */
+  --bs-primary: #194825;
+  --bs-primary-rgb: 25, 72, 37;
+  --bs-success: #1C522B;
+  --bs-success-rgb: 28, 82, 43;
+  --bs-warning: #C6A147;
+  --bs-warning-rgb: 198, 161, 71;
+  --bs-info: #2B6B5A;
+  --bs-info-rgb: 43, 107, 90;
+  --bs-body-bg: #F7F4EA;
+  --bs-body-bg-rgb: 247, 244, 234;
+  --bs-body-color: #162B1D;
+  --bs-body-color-rgb: 22, 43, 29;
+  --bs-tertiary-bg: #F1ECDC;
+  --bs-tertiary-bg-rgb: 241, 236, 220;
+  --bs-secondary-bg: #ECE6D3;
+  --bs-border-color: #E2DCC7;
+  --bs-card-bg: #FFFDF7;
+  --bs-link-color: #194825;
+  --bs-link-color-rgb: 25, 72, 37;
+  --bs-link-hover-color: #9B7B2B;
+  --bs-link-hover-color-rgb: 155, 123, 43;
 }
 
 /* Global Styles */
@@ -175,7 +205,7 @@ h1, h2, h3, h4, h5, h6 {
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(to right, #4caf50, #2a9949, #4caf50);
+  background: linear-gradient(to right, #9B7B2B, #D8B963, #C6A147, #D8B963, #9B7B2B);
 }
 
 .navbar-scrolled {
@@ -1463,36 +1493,64 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* Dark Mode Adjustments */
+/* Dark Mode Adjustments — Deep Forest Night & Luminous Royal Gold */
 [data-bs-theme="dark"] {
-  --secondary-color: #121212;
-  --bg-color: #121212;
-  --surface-color: #1e1e1e;
-  --text-color: #f0f0f0;
-  --text-light: #adb5bd;
-  --border-color: #333333;
-  --primary-color: #2a9949;
-  --primary-dark: #1e7b3a;
-  --primary-light: #3cb054;
-  --accent-color: #4caf50;
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.55);
+  --secondary-color: #0B1B11;
+  --bg-color: #0B1B11;
+  --surface-color: #12281A;
+  --text-color: #F6F2E4;
+  --text-light: #B2C3B5;
+  --border-color: #244630;
+  --primary-color: #2B703D;
+  --primary-dark: #194825;
+  --primary-light: #3E8E52;
+  --gold-color: #D8B963;
+  --gold-light: #E8CF84;
+  --gold-dark: #B69036;
+  --accent-color: #D8B963;
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 10px 26px rgba(0, 0, 0, 0.58);
+
+  --bs-primary: #2B703D;
+  --bs-primary-rgb: 43, 112, 61;
+  --bs-success: #2B703D;
+  --bs-success-rgb: 43, 112, 61;
+  --bs-warning: #D8B963;
+  --bs-warning-rgb: 216, 185, 99;
+  --bs-info: #3A8C76;
+  --bs-info-rgb: 58, 140, 118;
+  --bs-body-bg: #0B1B11;
+  --bs-body-bg-rgb: 11, 27, 17;
+  --bs-body-color: #F6F2E4;
+  --bs-body-color-rgb: 246, 242, 228;
+  --bs-tertiary-bg: #173321;
+  --bs-tertiary-bg-rgb: 23, 51, 33;
+  --bs-secondary-bg: #1A3A26;
+  --bs-border-color: #244630;
+  --bs-card-bg: #12281A;
+  --bs-link-color: #D8B963;
+  --bs-link-color-rgb: 216, 185, 99;
+  --bs-link-hover-color: #E8CF84;
+  --bs-link-hover-color-rgb: 232, 207, 132;
 }
 
-/* Home Hero Quran Illustration Visibility */
-.quran-hero-illustration {
-  filter: invert(27%) sepia(61%) saturate(650%) hue-rotate(96deg) brightness(92%) contrast(95%);
+/* Official Crest Logo Hero Presentation (full natural colors, no invert filter) */
+.quran-hero-illustration,
+.brand-crest-hero {
+  filter: drop-shadow(0 12px 24px rgba(20, 62, 32, 0.28));
 }
 
-[data-bs-theme="dark"] .quran-hero-illustration {
-  filter: invert(72%) sepia(36%) saturate(620%) hue-rotate(84deg) brightness(102%) contrast(96%);
+[data-bs-theme="dark"] .quran-hero-illustration,
+[data-bs-theme="dark"] .brand-crest-hero {
+  filter: drop-shadow(0 10px 26px rgba(216, 185, 99, 0.28));
 }
 
 /* Custom Card Styles */
 .card {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
+  background-color: var(--surface-color);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition: all 0.3s ease;
@@ -1512,12 +1570,12 @@ h1, h2, h3, h4, h5, h6 {
 
 .card:hover {
   box-shadow: var(--shadow-md);
-  transform: translateY(-5px);
+  transform: translateY(-4px);
 }
 
 .card-header {
   border-bottom: 1px solid var(--border-color);
-  background-color: rgba(0, 0, 0, 0.1);
+  background-color: var(--bs-tertiary-bg);
   padding: 0.75rem 1.25rem;
 }
 
@@ -1938,3 +1996,286 @@ h1, h2, h3, h4, h5, h6 {
 [dir="rtl"] .login-required-modal .modal-header .btn-close {
   margin: -0.5rem auto -0.5rem -0.5rem;
 }
+
+/* ==========================================================================
+   Dar Al-Siddiq Abi Bakr — Unified Crest Theme Harmonization Layer
+   Palette extracted directly from official crest:
+   - Deep Emerald: #143E20 / #194825 / #1C522B
+   - Royal Gold:   #C6A147 / #D8B963 / #9B7B2B
+   - Warm Ivory:   #FCF9EF / #F7F4EA / #F1ECDC
+   ========================================================================== */
+
+/* Buttons harmonized with crest emerald & gold */
+.btn-primary,
+.btn-success {
+  --bs-btn-bg: var(--primary-color);
+  --bs-btn-border-color: var(--primary-color);
+  --bs-btn-hover-bg: var(--primary-dark);
+  --bs-btn-hover-border-color: var(--gold-color);
+  --bs-btn-active-bg: var(--primary-dark);
+  --bs-btn-active-border-color: var(--gold-color);
+  --bs-btn-color: #FCF9EF;
+}
+
+.btn-outline-primary,
+.btn-outline-success {
+  --bs-btn-color: var(--primary-color);
+  --bs-btn-border-color: var(--primary-color);
+  --bs-btn-hover-bg: var(--primary-color);
+  --bs-btn-hover-border-color: var(--gold-color);
+  --bs-btn-hover-color: #FCF9EF;
+  --bs-btn-active-bg: var(--primary-dark);
+  --bs-btn-active-border-color: var(--gold-color);
+  --bs-btn-active-color: #FCF9EF;
+}
+
+[data-bs-theme="dark"] .btn-outline-primary,
+[data-bs-theme="dark"] .btn-outline-success {
+  --bs-btn-color: #D8B963;
+  --bs-btn-border-color: rgba(216, 185, 99, 0.55);
+  --bs-btn-hover-bg: #2B703D;
+  --bs-btn-hover-border-color: #D8B963;
+  --bs-btn-hover-color: #FCF9EF;
+}
+
+.btn-warning {
+  --bs-btn-bg: #C6A147;
+  --bs-btn-border-color: #B48E34;
+  --bs-btn-color: #142819;
+  --bs-btn-hover-bg: #D8B963;
+  --bs-btn-hover-border-color: #C6A147;
+  --bs-btn-hover-color: #142819;
+}
+
+/* Dashboard & KPI semantic surfaces harmonized with emerald + gold */
+.bg-primary {
+  background-color: #194825 !important;
+}
+
+.bg-success {
+  background-color: #1C522B !important;
+}
+
+.bg-warning {
+  background-color: #D8B963 !important;
+}
+
+.bg-info {
+  background-color: #2B6B5A !important;
+}
+
+.text-primary {
+  color: var(--primary-color) !important;
+}
+
+.text-success {
+  color: var(--success-color) !important;
+}
+
+[data-bs-theme="dark"] .text-primary,
+[data-bs-theme="dark"] .text-success {
+  color: #74C687 !important;
+}
+
+.text-gold {
+  color: var(--gold-color) !important;
+}
+
+/* Auth Pages Brand Polish */
+.auth-background {
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(198, 161, 71, 0.16) 0%, transparent 45%),
+    linear-gradient(135deg, rgba(20, 62, 32, 0.08) 0%, rgba(25, 72, 37, 0.15) 100%) !important;
+}
+
+[data-bs-theme="dark"] .auth-background {
+  background:
+    radial-gradient(circle at 18% 20%, rgba(216, 185, 99, 0.14) 0%, transparent 45%),
+    linear-gradient(135deg, #0D2916 0%, #07140C 100%) !important;
+}
+
+.auth-card {
+  background-color: var(--surface-color) !important;
+  border: 1px solid rgba(198, 161, 71, 0.42) !important;
+  border-radius: var(--radius-lg) !important;
+}
+
+.auth-card .card-body {
+  background-color: var(--surface-color) !important;
+  padding: 2rem 2.25rem !important;
+}
+
+.auth-card-header {
+  background: linear-gradient(135deg, rgba(20, 62, 32, 0.08) 0%, rgba(198, 161, 71, 0.14) 100%) !important;
+  padding: 2rem 2rem 1.6rem !important;
+}
+
+[data-bs-theme="dark"] .auth-card-header {
+  background: linear-gradient(135deg, rgba(20, 62, 32, 0.45) 0%, rgba(198, 161, 71, 0.14) 100%) !important;
+}
+
+.auth-card-header::after {
+  height: 4px !important;
+  background: linear-gradient(to right, #143E20, #C6A147, #D8B963, #C6A147, #143E20) !important;
+  opacity: 1 !important;
+}
+
+.auth-icon {
+  width: 108px !important;
+  height: 108px !important;
+  padding: 8px !important;
+  background: radial-gradient(circle, #FCF9EF 0%, rgba(198, 161, 71, 0.22) 100%) !important;
+  border: 3px solid #C6A147 !important;
+  box-shadow: 0 8px 22px rgba(20, 62, 32, 0.22) !important;
+}
+
+[data-bs-theme="dark"] .auth-icon {
+  background: radial-gradient(circle, rgba(25, 72, 37, 0.85) 0%, rgba(216, 185, 99, 0.22) 100%) !important;
+  border-color: #D8B963 !important;
+}
+
+.auth-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(20, 62, 32, 0.25));
+}
+
+.auth-card .input-group-text {
+  background-color: rgba(25, 72, 37, 0.08) !important;
+  color: var(--primary-dark) !important;
+  border-color: rgba(25, 72, 37, 0.26) !important;
+}
+
+[data-bs-theme="dark"] .auth-card .input-group-text {
+  background-color: rgba(216, 185, 99, 0.14) !important;
+  color: #D8B963 !important;
+  border-color: rgba(216, 185, 99, 0.3) !important;
+}
+
+.auth-card .input-group:focus-within .input-group-text {
+  background-color: #194825 !important;
+  border-color: #C6A147 !important;
+  color: #D8B963 !important;
+}
+
+.auth-card .form-control,
+.auth-card .form-select {
+  background-color: rgba(252, 249, 239, 0.72) !important;
+  border-color: rgba(25, 72, 37, 0.26) !important;
+  color: var(--text-color) !important;
+}
+
+[data-bs-theme="dark"] .auth-card .form-control,
+[data-bs-theme="dark"] .auth-card .form-select {
+  background-color: #173321 !important;
+  border-color: rgba(216, 185, 99, 0.3) !important;
+  color: #F6F2E4 !important;
+}
+
+.auth-card .form-control:focus,
+.auth-card .form-select:focus {
+  border-color: #C6A147 !important;
+  box-shadow: 0 0 0 0.25rem rgba(198, 161, 71, 0.24) !important;
+}
+
+.auth-card .btn-primary {
+  background: linear-gradient(135deg, #143E20 0%, #1C522B 60%, #29532C 100%) !important;
+  border: 1px solid #C6A147 !important;
+  color: #FCF9EF !important;
+}
+
+.auth-card .btn-primary:hover {
+  background: linear-gradient(135deg, #194825 0%, #2A6438 100%) !important;
+  border-color: #D8B963 !important;
+}
+
+/* Main Footer Brand Polish */
+.main-footer {
+  background-color: #F1ECDC !important;
+  color: #162B1D !important;
+  border-top: 3px solid #C6A147 !important;
+}
+
+[data-bs-theme="dark"] .main-footer {
+  background-color: #0E2216 !important;
+  color: #F6F2E4 !important;
+  border-top: 3px solid #C6A147 !important;
+}
+
+.footer-heading {
+  color: #143E20 !important;
+}
+
+[data-bs-theme="dark"] .footer-heading {
+  color: #D8B963 !important;
+}
+
+.footer-heading::after {
+  background: linear-gradient(to right, #C6A147, #194825) !important;
+}
+
+.footer-logo-img {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 8px rgba(20, 62, 32, 0.22));
+}
+
+.social-icon,
+.social-link {
+  background-color: rgba(198, 161, 71, 0.14) !important;
+  color: var(--primary-color) !important;
+  border: 1px solid rgba(198, 161, 71, 0.35);
+}
+
+[data-bs-theme="dark"] .social-icon,
+[data-bs-theme="dark"] .social-link {
+  color: #D8B963 !important;
+}
+
+.social-icon:hover,
+.social-link:hover {
+  background-color: #194825 !important;
+  color: #D8B963 !important;
+  border-color: #D8B963 !important;
+}
+
+/* Tables & Progress Bars */
+.table thead th {
+  background-color: rgba(25, 72, 37, 0.08) !important;
+  border-bottom: 2px solid rgba(198, 161, 71, 0.45) !important;
+}
+
+[data-bs-theme="dark"] .table thead th {
+  background-color: rgba(216, 185, 99, 0.09) !important;
+  border-bottom: 2px solid rgba(216, 185, 99, 0.32) !important;
+}
+
+.progress-bar {
+  background-color: var(--primary-color);
+}
+
+/* Focus Rings */
+.form-control:focus,
+.form-select:focus {
+  border-color: #C6A147;
+  box-shadow: 0 0 0 0.22rem rgba(198, 161, 71, 0.25);
+}
+
+/* RTL Modal & Alert Close-Button Overlap Fix */
+[dir="rtl"] .modal-header .btn-close {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+[dir="rtl"] .alert-dismissible {
+  padding-right: 1rem;
+  padding-left: 3rem;
+}
+
+[dir="rtl"] .alert-dismissible .btn-close {
+  right: auto;
+  left: 0;
+}
+
