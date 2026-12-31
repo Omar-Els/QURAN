@@ -2,14 +2,13 @@ import { Outlet, Link, useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import { Container, Navbar, Nav, Button } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import 'react-toastify/dist/ReactToastify.css';
 
 import ThemeToggle from '../ThemeToggle';
 import {
   ParticleEffect,
   RadialGlowEffect,
-  GradientText
 } from '../animations/AnimationUtils';
 
 const AuthLayout = () => {
@@ -19,30 +18,6 @@ const AuthLayout = () => {
   // Language switcher
   const changeLanguage = (lng) => {
     i18n.changeLanguage(lng);
-  };
-
-  // Page transition variants
-  const pageVariants = {
-    initial: {
-      opacity: 0,
-      y: 20,
-    },
-    in: {
-      opacity: 1,
-      y: 0,
-      transition: {
-        duration: 0.5,
-        ease: "easeOut"
-      }
-    },
-    out: {
-      opacity: 0,
-      y: -20,
-      transition: {
-        duration: 0.3,
-        ease: "easeIn"
-      }
-    }
   };
 
   // Card animation variants
@@ -152,17 +127,14 @@ const AuthLayout = () => {
             animate="visible"
             variants={cardVariants}
           >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={location.pathname}
-                initial="initial"
-                animate="in"
-                exit="out"
-                variants={pageVariants}
-              >
-                <Outlet />
-              </motion.div>
-            </AnimatePresence>
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25 }}
+            >
+              <Outlet />
+            </motion.div>
           </motion.div>
         </Container>
 

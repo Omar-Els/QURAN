@@ -92,30 +92,40 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
     return stripSensitive(updated);
   }
 
-  // 2. Otherwise try Firebase Auth (for accounts created with Firebase Auth enabled)
-  try {
-    const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password);
-    const existing = await getUserProfile(cred.user.uid);
-    const resolvedRole = normalizeRole(
-      existing?.role || (normalizedEmail === 'admin@example.com' ? 'admin' : 'student')
-    );
-    const profile = existing
-      ? { ...existing, role: resolvedRole, createdAt: existing.createdAt || now, lastLogin: now }
-      : {
-          id: cred.user.uid,
-          name: cred.user.displayName || normalizedEmail.split('@')[0],
-          email: normalizedEmail,
-          role: resolvedRole,
-          authProvider: 'firebase_auth',
-          createdAt: now,
-          updatedAt: now,
-          lastLogin: now,
-        };
-    await saveUserProfile(cred.user.uid, profile);
-    return stripSensitive(profile);
-  } catch {
-    throw new Error('INVALID_CREDENTIALS');
+  // 2. Only try Firebase Auth if the account explicitly uses Firebase Auth provider
+  if (firestoreUser?.authProvider === 'firebase_auth') {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+      const existing = await getUserProfile(cred.user.uid);
+      const resolvedRole = normalizeRole(
+        existing?.role || (normalizedEmail === 'admin@example.com' ? 'admin' : 'student')
+      );
+      if (expectedRole && resolvedRole !== expectedRole && resolvedRole !== 'admin') {
+        throw new Error(`ROLE_MISMATCH:${resolvedRole}`);
+      }
+      const profile = existing
+        ? { ...existing, role: resolvedRole, createdAt: existing.createdAt || now, lastLogin: now }
+        : {
+            id: cred.user.uid,
+            name: cred.user.displayName || normalizedEmail.split('@')[0],
+            email: normalizedEmail,
+            role: resolvedRole,
+            authProvider: 'firebase_auth',
+            createdAt: now,
+            updatedAt: now,
+            lastLogin: now,
+          };
+      await saveUserProfile(cred.user.uid, profile);
+      return stripSensitive(profile);
+    } catch (err) {
+      if (err?.message?.startsWith('ROLE_MISMATCH:')) {
+        throw err;
+      }
+      throw new Error('INVALID_CREDENTIALS');
+    }
   }
+
+  throw new Error('INVALID_CREDENTIALS');
 };
 
 export const registerWithFirebase = async ({

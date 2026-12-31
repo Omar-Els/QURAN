@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap';
 
-import { registerStart, registerSuccess, registerFailure } from '../features/auth/authSlice';
+import { registerStart, registerSuccess, registerFailure, clearAuthError } from '../features/auth/authSlice';
 import { registerWithFirebase } from '../services/authService';
 import { getTeachers } from '../services/firestoreService';
 
@@ -35,6 +35,7 @@ const Register = () => {
   const [formErrors, setFormErrors] = useState({});
 
   useEffect(() => {
+    dispatch(clearAuthError());
     let active = true;
     getTeachers()
       .then((list) => {
@@ -42,7 +43,7 @@ const Register = () => {
       })
       .catch(() => {});
     return () => { active = false; };
-  }, []);
+  }, [dispatch]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -307,7 +308,7 @@ const Register = () => {
                     </Col>
                   </Row>
 
-                  {formData.role === 'student' && teachers.length > 0 && (
+                  {formData.role === 'student' && (
                     <Row>
                       <Col md={12}>
                         <Form.Group className="mb-4" controlId="teacherId">
@@ -322,7 +323,11 @@ const Register = () => {
                               onChange={handleChange}
                               className="py-2"
                             >
-                              <option value="">اختر المحفظ (يمكن للمدير تحديده لاحقاً)</option>
+                              <option value="">
+                                {teachers.length > 0
+                                  ? 'اختر المحفظ (يمكن للمدير تحديده لاحقاً)'
+                                  : 'لم يتم إضافة محفظين بعد (يمكن للمدير تعيينك لاحقاً)'}
+                              </option>
                               {teachers.map((teacher) => (
                                 <option key={teacher.id} value={teacher.id}>
                                   {teacher.name}
