@@ -68,6 +68,9 @@ export const authSlice = createSlice({
         state.viewMode = action.payload;
       }
     },
+    clearAuthError: (state) => {
+      state.error = null;
+    },
   },
 });
 
@@ -81,6 +84,7 @@ export const {
   registerFailure,
   updateUserProfile,
   setViewMode,
+  clearAuthError,
 } = authSlice.actions;
 
 export const getEffectiveRole = (authState) => {

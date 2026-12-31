@@ -745,16 +745,22 @@ h1, h2, h3, h4, h5, h6 {
   color: white;
 }
 
-.auth-card .form-control {
+.auth-card .form-control,
+.auth-card .form-select {
   border-width: 1px;
-  padding: 0.85rem 1rem;
-  font-size: 1.1rem;
+  padding: 0.75rem 1rem;
+  font-size: 1.05rem;
   height: auto;
   background-color: rgba(0, 0, 0, 0.03);
   border-color: rgba(76, 175, 80, 0.3);
   color: var(--secondary-color);
-  margin-bottom: 1.5rem;
-  width: 100%;
+}
+
+.auth-card .input-group > .form-control,
+.auth-card .input-group > .form-select {
+  width: 1%;
+  flex: 1 1 auto;
+  margin-bottom: 0;
 }
 
 .auth-card .form-control::placeholder {

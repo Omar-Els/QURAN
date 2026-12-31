@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,7 +10,7 @@ import {
   GradientText
 } from '../components/animations/AnimationUtils';
 
-import { loginStart, loginSuccess, loginFailure, setViewMode } from '../features/auth/authSlice';
+import { loginStart, loginSuccess, loginFailure, setViewMode, clearAuthError } from '../features/auth/authSlice';
 import { loginWithFirebase } from '../services/authService';
 
 const ROLE_OPTIONS = [
@@ -31,6 +31,10 @@ const Login = () => {
     password: '',
     rememberMe: false,
   });
+
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch]);
 
   const handleChange = (e) => {
     const { name, value, checked, type } = e.target;
