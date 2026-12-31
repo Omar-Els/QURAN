@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Container, Row, Col, Card, Button, Badge } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button } from 'react-bootstrap';
 import { useSelector } from 'react-redux';
 import { motion } from 'framer-motion';
 import siteLogo from '../assets/logo.png';
@@ -83,18 +83,10 @@ const Home = () => {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
           >
-            <Badge
-              className="mb-3 px-3 py-2 fw-semibold"
-              style={{
-                backgroundColor: 'rgba(198, 161, 71, 0.16)',
-                color: 'var(--primary-dark)',
-                border: '1px solid rgba(198, 161, 71, 0.55)',
-                fontSize: '0.9rem',
-              }}
-            >
+            <span className="hero-org-badge d-inline-flex align-items-center mb-3 px-3 py-2 fw-semibold rounded-pill">
               <i className="bi bi-stars me-2" style={{ color: '#C6A147' }}></i>
               جمعية دعوة الحق — فرع الزرقا
-            </Badge>
+            </span>
 
             <motion.h1
               className="display-4 fw-bold"
