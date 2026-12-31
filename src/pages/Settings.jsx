@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { Container, Row, Col, Card, Button, Form, Alert, Tabs, Tab } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Form, Alert } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 
 import useNotifications from '../hooks/useNotifications';
 import { updateUserProfile } from '../features/auth/authSlice';
+import { saveUserProfile } from '../services/firestoreService';
+import { changeUserPassword } from '../services/authService';
 
 const Settings = () => {
   const { t, i18n } = useTranslation();
@@ -70,48 +72,32 @@ const Settings = () => {
     }
   };
 
-  const handleProfileSubmit = (e) => {
+  const handleProfileSubmit = async (e) => {
     e.preventDefault();
 
-    // Update user profile in Redux
-    dispatch(updateUserProfile({
+    const updatedFields = {
       name: profileForm.name,
       email: profileForm.email,
       phone: profileForm.phone,
       bio: profileForm.bio,
       position: profileForm.position,
       profileImage: profileImage,
-    }));
+      updatedAt: new Date().toISOString(),
+    };
 
-    // Update user in localStorage
-    const savedUsers = localStorage.getItem('users');
-    if (savedUsers) {
-      const users = JSON.parse(savedUsers);
-      const updatedUsers = users.map(u => {
-        if (u.id === user.id) {
-          return {
-            ...u,
-            name: profileForm.name,
-            email: profileForm.email,
-            phone: profileForm.phone,
-            bio: profileForm.bio,
-            position: profileForm.position,
-            profileImage: profileImage,
-            updatedAt: new Date().toISOString(),
-          };
-        }
-        return u;
-      });
-
-      // Save updated users to localStorage
-      localStorage.setItem('users', JSON.stringify(updatedUsers));
+    try {
+      if (user?.id) {
+        await saveUserProfile(user.id, updatedFields);
+      }
+      dispatch(updateUserProfile(updatedFields));
+      setProfileSuccess(true);
+      setTimeout(() => setProfileSuccess(false), 3000);
+    } catch (error) {
+      console.error('Error updating profile in Firestore:', error);
     }
-
-    setProfileSuccess(true);
-    setTimeout(() => setProfileSuccess(false), 3000);
   };
 
-  const handlePasswordSubmit = (e) => {
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
 
     // Validate passwords
@@ -120,41 +106,18 @@ const Settings = () => {
       return;
     }
 
-    // Update password in localStorage
-    const savedUsers = localStorage.getItem('users');
-    if (savedUsers) {
-      const users = JSON.parse(savedUsers);
-
-      // Find current user
-      const currentUser = users.find(u => u.id === user.id);
-
-      // Verify current password
-      if (currentUser && currentUser.password === passwordForm.currentPassword) {
-        // Update password
-        const updatedUsers = users.map(u => {
-          if (u.id === user.id) {
-            return {
-              ...u,
-              password: passwordForm.newPassword,
-            };
-          }
-          return u;
-        });
-
-        // Save updated users to localStorage
-        localStorage.setItem('users', JSON.stringify(updatedUsers));
-
-        setPasswordSuccess(true);
-        setPasswordForm({
-          currentPassword: '',
-          newPassword: '',
-          confirmPassword: '',
-        });
-
-        setTimeout(() => setPasswordSuccess(false), 3000);
-      } else {
-        setPasswordError(t('currentPasswordIncorrect'));
-      }
+    try {
+      await changeUserPassword(user.id, passwordForm.currentPassword, passwordForm.newPassword);
+      setPasswordSuccess(true);
+      setPasswordForm({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
+      setTimeout(() => setPasswordSuccess(false), 3000);
+    } catch (error) {
+      console.error('Error changing password:', error);
+      setPasswordError('كلمة المرور الحالية غير صحيحة');
     }
   };
 
@@ -165,6 +128,7 @@ const Settings = () => {
   const handleThemeChange = (theme) => {
     document.documentElement.setAttribute('data-bs-theme', theme);
     localStorage.setItem('theme', theme);
+    window.dispatchEvent(new Event('themechange'));
   };
 
   return (

@@ -1,4 +1,3 @@
-import { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import { Container, Navbar, Nav, Button } from 'react-bootstrap';
@@ -16,23 +15,6 @@ import {
 const AuthLayout = () => {
   const { t, i18n } = useTranslation();
   const location = useLocation();
-  const [isMobile, setIsMobile] = useState(false);
-
-  // Check if screen is mobile
-  useEffect(() => {
-    const checkIfMobile = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-
-    // Initial check
-    checkIfMobile();
-
-    // Add event listener for window resize
-    window.addEventListener('resize', checkIfMobile);
-
-    // Cleanup
-    return () => window.removeEventListener('resize', checkIfMobile);
-  }, []);
 
   // Language switcher
   const changeLanguage = (lng) => {

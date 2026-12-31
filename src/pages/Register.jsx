@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap';
 
 import { registerStart, registerSuccess, registerFailure } from '../features/auth/authSlice';
+import { registerWithFirebase } from '../services/authService';
 
 const Register = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.auth);
 
   const [formData, setFormData] = useState({
@@ -43,107 +45,58 @@ const Register = () => {
     const errors = {};
 
     if (!formData.name.trim()) {
-      errors.name = 'Name is required';
+      errors.name = 'الاسم مطلوب';
     }
 
     if (!formData.email.trim()) {
-      errors.email = 'Email is required';
+      errors.email = 'البريد الإلكتروني مطلوب';
     } else if (!/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(formData.email)) {
-      errors.email = 'Invalid email address';
+      errors.email = 'البريد الإلكتروني غير صالح';
     }
 
     if (!formData.password) {
-      errors.password = 'Password is required';
+      errors.password = 'كلمة المرور مطلوبة';
     } else if (formData.password.length < 6) {
-      errors.password = 'Password must be at least 6 characters';
+      errors.password = 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل';
     }
 
     if (formData.password !== formData.confirmPassword) {
-      errors.confirmPassword = 'Passwords do not match';
+      errors.confirmPassword = 'كلمات المرور غير متطابقة';
     }
 
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!validateForm()) {
       return;
     }
 
-    console.log('Register attempt with:', formData.email);
     dispatch(registerStart());
 
-    // Simulate API call
-    setTimeout(() => {
-      try {
-        // Get existing users from localStorage
-        const savedUsers = localStorage.getItem('users');
-        let users = [];
+    try {
+      const userData = await registerWithFirebase({
+        name: formData.name,
+        email: formData.email,
+        password: formData.password,
+        role: formData.role,
+        phone: formData.phone,
+        age: formData.age,
+      });
 
-        if (savedUsers) {
-          users = JSON.parse(savedUsers);
-          console.log('Found users in localStorage:', users.length);
-
-          // Check if email already exists
-          const emailExists = users.some(user => user.email === formData.email);
-          if (emailExists) {
-            console.log('Registration failed: Email already exists');
-            dispatch(registerFailure('البريد الإلكتروني مستخدم بالفعل'));
-            return;
-          }
-        } else {
-          console.log('No users found in localStorage');
-        }
-
-        // Create new user
-        const now = new Date().toISOString();
-        const newUser = {
-          id: Date.now().toString(),
-          name: formData.name,
-          email: formData.email,
-          password: formData.password,
-          role: formData.role,
-          phone: formData.phone || '',
-          age: formData.age ? parseInt(formData.age) : '',
-          bio: '',
-          position: '',
-          profileImage: null, // Default profile image is null
-          createdAt: now,
-          updatedAt: now,
-          lastLogin: now,
-        };
-
-        // Add to users array
-        users.push(newUser);
-
-        // Save to localStorage
-        localStorage.setItem('users', JSON.stringify(users));
-
-        // Create user data for Redux (without password)
-        const userData = {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-          role: newUser.role,
-          lastLogin: newUser.lastLogin
-        };
-
-        console.log('Dispatching registerSuccess with:', userData);
-        dispatch(registerSuccess(userData));
-
-        // Force navigation to dashboard after successful registration
-        setTimeout(() => {
-          console.log('Redirecting to dashboard...');
-          window.location.href = '/dashboard';
-        }, 500);
-      } catch (error) {
-        console.error('Registration error:', error);
+      dispatch(registerSuccess(userData));
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      console.error('Registration error:', err);
+      if (err?.message === 'EMAIL_IN_USE') {
+        dispatch(registerFailure('البريد الإلكتروني مستخدم بالفعل'));
+      } else {
         dispatch(registerFailure('فشل التسجيل. يرجى المحاولة مرة أخرى.'));
       }
-    }, 1000);
+    }
   };
 
   return (
@@ -350,7 +303,7 @@ const Register = () => {
 
                   <div className="text-center mt-4">
                     <p className="mb-0">
-                      {t('common.noData')} {t('auth.login')}?{' '}
+                      {t('auth.haveAccount')}{' '}
                       <Link to="/login" className="text-primary fw-bold">{t('auth.login')}</Link>
                     </p>
                   </div>

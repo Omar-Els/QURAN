@@ -1,35 +1,38 @@
 import { useState, useEffect } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Tabs, Tab, Badge, ProgressBar } from 'react-bootstrap';
 import { motion } from 'framer-motion';
+import {
+  getStudents,
+  getCompetitions,
+  saveCompetition,
+  deleteCompetition,
+} from '../services/firestoreService';
 
 const Competitions = () => {
   const { t } = useTranslation();
-  const dispatch = useDispatch();
 
-  // استرجاع بيانات الطلاب من localStorage
-  const [students, setStudents] = useState(() => {
-    const savedStudents = localStorage.getItem('students');
-    return savedStudents ? JSON.parse(savedStudents) : [];
-  });
+  const [students, setStudents] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
 
-  // استرجاع بيانات المسابقات من localStorage
-  const [competitions, setCompetitions] = useState(() => {
-    const savedCompetitions = localStorage.getItem('competitions');
-
-    if (savedCompetitions) {
-      return JSON.parse(savedCompetitions);
-    } else {
-      // إذا لم تكن هناك بيانات محفوظة، استخدم بيانات افتراضية
-      return [];
-    }
-  });
-
-  // حفظ بيانات المسابقات في localStorage عند تغييرها
   useEffect(() => {
-    localStorage.setItem('competitions', JSON.stringify(competitions));
-  }, [competitions]);
+    let active = true;
+    const loadData = async () => {
+      try {
+        const [studentsData, competitionsData] = await Promise.all([
+          getStudents(),
+          getCompetitions(),
+        ]);
+        if (!active) return;
+        setStudents(studentsData);
+        setCompetitions(competitionsData);
+      } catch (error) {
+        console.error('Error loading competitions from Firestore:', error);
+      }
+    };
+    loadData();
+    return () => { active = false; };
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
@@ -39,13 +42,13 @@ const Competitions = () => {
   const [formData, setFormData] = useState({
     title: '',
     date: '',
-    category: 'general', // فئة المسابقة: general, one_part, two_parts, etc.
-    parts: 1, // عدد الأجزاء المطلوبة للمسابقة
-    partsFilter: 'all', // تصفية الطلاب حسب الأجزاء: all, exact, more, less
-    searchTerm: '', // البحث عن طالب
-    ageGroup: 'all', // الفئة العمرية: all, children, youth, adults
-    minAge: 7, // الحد الأدنى للعمر
-    maxAge: 18, // الحد الأقصى للعمر
+    category: 'general',
+    parts: 1,
+    partsFilter: 'all',
+    searchTerm: '',
+    ageGroup: 'all',
+    minAge: 7,
+    maxAge: 18,
     participants: [],
     questions: [],
   });
@@ -100,8 +103,8 @@ const Competitions = () => {
       ageGroup: competition.ageGroup || 'all',
       minAge: competition.minAge || 7,
       maxAge: competition.maxAge || 18,
-      participants: competition.participants.map(p => p.id),
-      questions: [...competition.questions],
+      participants: (competition.participants || []).map(p => p.id),
+      questions: [...(competition.questions || [])],
     });
     setShowModal(true);
   };
@@ -114,10 +117,8 @@ const Competitions = () => {
     });
   };
 
-  // دالة مساعدة لتحديد لون شارة عدد الأجزاء
   const getPartsBadgeColor = (memorizedParts, requiredParts) => {
     if (!requiredParts) return 'bg-primary';
-
     if (memorizedParts === requiredParts) {
       return 'bg-success text-white';
     } else if (memorizedParts > requiredParts) {
@@ -129,7 +130,6 @@ const Competitions = () => {
     }
   };
 
-  // دالة مساعدة لتحديد نص المقارنة
   const getComparisonText = (memorizedParts, requiredParts) => {
     if (memorizedParts === requiredParts) {
       return 'مطابق للمطلوب';
@@ -140,7 +140,6 @@ const Competitions = () => {
     }
   };
 
-  // دالة مساعدة لتحديد لون نص المقارنة
   const getComparisonTextColor = (memorizedParts, requiredParts) => {
     if (memorizedParts === requiredParts) {
       return 'text-success';
@@ -153,26 +152,12 @@ const Competitions = () => {
     }
   };
 
-  // دالة مساعدة لتحديد لون دائرة التقدم
   const getProgressColor = (memorizedParts, requiredParts) => {
-    if (!requiredParts) {
-      // تدرج أزرق إذا لم يكن هناك عدد أجزاء مطلوب
-      return '#0d6efd';
-    }
-
-    if (memorizedParts === requiredParts) {
-      // تدرج أخضر إذا كان عدد الأجزاء مطابق
-      return '#198754';
-    } else if (memorizedParts > requiredParts) {
-      // تدرج أزرق فاتح إذا كان عدد الأجزاء أكثر
-      return '#0dcaf0';
-    } else if (memorizedParts >= requiredParts * 0.7) {
-      // تدرج أصفر إذا كان عدد الأجزاء أقل ولكن قريب
-      return '#ffc107';
-    } else {
-      // تدرج أحمر إذا كان عدد الأجزاء أقل بكثير
-      return '#dc3545';
-    }
+    if (!requiredParts) return '#0d6efd';
+    if (memorizedParts === requiredParts) return '#198754';
+    if (memorizedParts > requiredParts) return '#0dcaf0';
+    if (memorizedParts >= requiredParts * 0.7) return '#ffc107';
+    return '#dc3545';
   };
 
   const handleQuestionChange = (e) => {
@@ -210,61 +195,64 @@ const Competitions = () => {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // تحديث بيانات الطلاب من localStorage للتأكد من أنها محدثة
-    const savedStudents = localStorage.getItem('students');
-    const currentStudents = savedStudents ? JSON.parse(savedStudents) : [];
+    const selectedParticipants = students.filter(student => formData.participants.includes(student.id));
 
-    const selectedParticipants = currentStudents.filter(student => formData.participants.includes(student.id));
+    try {
+      if (modalMode === 'add') {
+        const newCompetition = {
+          id: Date.now().toString(),
+          title: formData.title,
+          date: formData.date,
+          category: formData.category,
+          parts: formData.parts,
+          ageGroup: formData.ageGroup,
+          minAge: formData.minAge,
+          maxAge: formData.maxAge,
+          participants: selectedParticipants,
+          questions: formData.questions,
+          results: [],
+        };
 
-    if (modalMode === 'add') {
-      // Add new competition
-      const newCompetition = {
-        id: Date.now().toString(),
-        title: formData.title,
-        date: formData.date,
-        category: formData.category,
-        parts: formData.parts,
-        ageGroup: formData.ageGroup,
-        minAge: formData.minAge,
-        maxAge: formData.maxAge,
-        participants: selectedParticipants,
-        questions: formData.questions,
-        results: [],
-      };
+        await saveCompetition(newCompetition);
+        setCompetitions(prev => [...prev, newCompetition]);
+      } else {
+        const updatedCompetition = {
+          ...selectedCompetition,
+          title: formData.title,
+          date: formData.date,
+          category: formData.category,
+          parts: formData.parts,
+          ageGroup: formData.ageGroup,
+          minAge: formData.minAge,
+          maxAge: formData.maxAge,
+          participants: selectedParticipants,
+          questions: formData.questions,
+        };
 
-      setCompetitions([...competitions, newCompetition]);
-    } else {
-      // Edit existing competition
-      const updatedCompetitions = competitions.map(competition => {
-        if (competition.id === selectedCompetition.id) {
-          return {
-            ...competition,
-            title: formData.title,
-            date: formData.date,
-            category: formData.category,
-            parts: formData.parts,
-            ageGroup: formData.ageGroup,
-            minAge: formData.minAge,
-            maxAge: formData.maxAge,
-            participants: selectedParticipants,
-            questions: formData.questions,
-          };
-        }
-        return competition;
-      });
+        await saveCompetition(updatedCompetition);
+        setCompetitions(prev =>
+          prev.map(c => (c.id === selectedCompetition.id ? updatedCompetition : c))
+        );
+      }
 
-      setCompetitions(updatedCompetitions);
+      handleCloseModal();
+    } catch (error) {
+      console.error('Error saving competition to Firestore:', error);
+      alert('حدث خطأ أثناء حفظ المسابقة في قاعدة البيانات');
     }
-
-    handleCloseModal();
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm(t('common.confirm'))) {
-      setCompetitions(competitions.filter(competition => competition.id !== id));
+      try {
+        await deleteCompetition(id);
+        setCompetitions(prev => prev.filter(competition => competition.id !== id));
+      } catch (error) {
+        console.error('Error deleting competition from Firestore:', error);
+      }
     }
   };
 

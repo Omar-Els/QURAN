@@ -1,197 +1,88 @@
 import { useState, useEffect } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
+import {
+  getStudents,
+  getSessions,
+  saveSession,
+  deleteSession,
+  saveStudent,
+} from '../services/firestoreService';
 
 const Schedule = () => {
   const { t } = useTranslation();
-  const dispatch = useDispatch();
 
-  // استرجاع بيانات الطلاب من localStorage
-  const [students, setStudents] = useState(() => {
-    const savedStudents = localStorage.getItem('students');
-    return savedStudents ? JSON.parse(savedStudents) : [];
-  });
+  const [students, setStudents] = useState([]);
+  const [sessions, setSessions] = useState([]);
 
-  // استرجاع بيانات الجلسات من localStorage
-  const [sessions, setSessions] = useState(() => {
-    const savedSessions = localStorage.getItem('sessions');
-    const savedStudents = localStorage.getItem('students');
-    const studentsData = savedStudents ? JSON.parse(savedStudents) : [];
-
-    if (savedSessions) {
-      const sessionsData = JSON.parse(savedSessions);
-
-      // تنقية الجلسات للتأكد من أن جميع الطلاب موجودين
-      const validSessions = sessionsData.filter(session => {
-        // التحقق من وجود الطالب
-        if (session.student && session.student.id) {
-          const studentExists = studentsData.some(student => student.id === session.student.id);
-          return studentExists;
-        }
-        return false;
-      });
-
-      // تحديث بيانات الطلاب في الجلسات
-      const updatedSessions = validSessions.map(session => {
-        const currentStudent = studentsData.find(student => student.id === session.student.id);
-        return {
-          ...session,
-          student: currentStudent
-        };
-      });
-
-      // حفظ الجلسات المنقحة في localStorage
-      if (updatedSessions.length !== sessionsData.length) {
-        localStorage.setItem('sessions', JSON.stringify(updatedSessions));
-      }
-
-      return updatedSessions;
-    } else {
-      // إذا لم تكن هناك بيانات محفوظة، استخدم قائمة فارغة
-      return [];
-    }
-  });
-
-  // حفظ بيانات الجلسات في localStorage عند تغييرها
+  // تحميل الطلاب والجلسات من Cloud Firestore
   useEffect(() => {
-    localStorage.setItem('sessions', JSON.stringify(sessions));
-  }, [sessions]);
+    let active = true;
+    const loadData = async () => {
+      try {
+        const [studentsData, sessionsData] = await Promise.all([
+          getStudents(),
+          getSessions(),
+        ]);
+        if (!active) return;
 
-  // تحديث الجلسات عندما تتغير بيانات الطلاب
-  useEffect(() => {
-    // تنقية الجلسات للتأكد من أن جميع الطلاب موجودين
-    const validSessions = sessions.filter(session => {
-      // التحقق من وجود الطالب
-      if (session.student && session.student.id) {
-        const studentExists = students.some(student => student.id === session.student.id);
-        return studentExists;
-      }
-      return false;
-    });
+        setStudents(studentsData);
 
-    // تحديث بيانات الطلاب في الجلسات
-    const updatedSessions = validSessions.map(session => {
-      const currentStudent = students.find(student => student.id === session.student.id);
-      return {
-        ...session,
-        student: currentStudent
-      };
-    });
+        const now = new Date();
+        const normalized = [];
+        const changedSessions = [];
 
-    // تحديث الجلسات إذا كان هناك تغيير
-    if (updatedSessions.length !== sessions.length) {
-      setSessions(updatedSessions);
-    }
-  }, [students]);
+        sessionsData.forEach((session) => {
+          const sid = session.studentId || session.student?.id;
+          const studentObj = studentsData.find((st) => String(st.id) === String(sid));
+          if (!studentObj) return;
 
-  // تحديث حالة الجلسات تلقائيًا بناءً على التاريخ الحالي
-  useEffect(() => {
-    // تحديث حالة الجلسات كل دقيقة
-    const updateSessionsStatus = () => {
-      const now = new Date();
+          const sessionDate = new Date(session.date);
+          let status = session.status;
+          if (status === 'upcoming' && !Number.isNaN(sessionDate.getTime()) && sessionDate < now) {
+            status = 'completed';
+            changedSessions.push({ ...session, studentId: studentObj.id, student: studentObj, status });
+          }
 
-      // تحديث حالة الجلسات
-      const updatedSessions = sessions.map(session => {
-        const sessionDate = new Date(session.date);
-
-        // إذا كانت الجلسة قادمة وتاريخها قد مر، قم بتحديث حالتها إلى مكتملة
-        if (session.status === 'upcoming' && sessionDate < now) {
-          return {
+          normalized.push({
             ...session,
-            status: 'completed'
-          };
-        }
-
-        return session;
-      });
-
-      // تحديث الجلسات إذا كان هناك تغيير
-      const hasChanges = updatedSessions.some((session, index) =>
-        session.status !== sessions[index].status
-      );
-
-      if (hasChanges) {
-        setSessions(updatedSessions);
-        localStorage.setItem('sessions', JSON.stringify(updatedSessions));
-
-        // تحديث بيانات الطلاب
-        const studentUpdates = {};
-
-        updatedSessions.forEach(session => {
-          if (session.status === 'completed' && sessions.find(s => s.id === session.id)?.status === 'upcoming') {
-            const studentId = session.student.id;
-            const sessionDate = new Date(session.date).toISOString().split('T')[0];
-
-            if (!studentUpdates[studentId]) {
-              studentUpdates[studentId] = { lastSession: sessionDate };
-            } else {
-              const lastSessionDate = new Date(studentUpdates[studentId].lastSession);
-              const currentSessionDate = new Date(sessionDate);
-
-              if (currentSessionDate > lastSessionDate) {
-                studentUpdates[studentId].lastSession = sessionDate;
-              }
-            }
-          }
-        });
-
-        // تحديث بيانات الطلاب في localStorage
-        Object.keys(studentUpdates).forEach(studentId => {
-          const studentKey = `student_${studentId}`;
-          const savedStudent = localStorage.getItem(studentKey);
-
-          if (savedStudent) {
-            const studentData = JSON.parse(savedStudent);
-            studentData.lastSession = studentUpdates[studentId].lastSession;
-            localStorage.setItem(studentKey, JSON.stringify(studentData));
-          }
-        });
-
-        // تحديث قائمة الطلاب
-        const savedStudents = localStorage.getItem('students');
-        if (savedStudents) {
-          const studentsData = JSON.parse(savedStudents);
-          let hasStudentChanges = false;
-
-          const updatedStudents = studentsData.map(student => {
-            if (studentUpdates[student.id]) {
-              hasStudentChanges = true;
-              return {
-                ...student,
-                lastSession: studentUpdates[student.id].lastSession
-              };
-            }
-            return student;
+            studentId: studentObj.id,
+            student: studentObj,
+            status,
           });
+        });
 
-          if (hasStudentChanges) {
-            localStorage.setItem('students', JSON.stringify(updatedStudents));
-          }
+        setSessions(normalized);
+
+        // تحديث الجلسات المنتهية تلقائياً في Firestore
+        if (changedSessions.length > 0) {
+          await Promise.all(
+            changedSessions.map((s) =>
+              saveSession({
+                ...s,
+                student: { id: s.student.id, name: s.student.name },
+              })
+            )
+          );
         }
+      } catch (error) {
+        console.error('Error loading schedule from Firestore:', error);
       }
     };
 
-    // تحديث حالة الجلسات عند تحميل الصفحة
-    updateSessionsStatus();
-
-    // تحديث حالة الجلسات كل دقيقة
-    const intervalId = setInterval(updateSessionsStatus, 60000);
-
-    // تنظيف الفاصل الزمني عند إلغاء تحميل المكون
-    return () => clearInterval(intervalId);
-  }, [sessions]);
+    loadData();
+    return () => { active = false; };
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
   const [selectedSession, setSelectedSession] = useState(null);
   const [filter, setFilter] = useState('all'); // 'all', 'upcoming', 'completed', 'cancelled'
 
-  // إضافة حالة لتتبع الأسبوع الحالي
   const [currentWeekStart, setCurrentWeekStart] = useState(() => {
     const today = new Date();
-    const dayOfWeek = today.getDay(); // 0 = الأحد، 1 = الاثنين، ...
+    const dayOfWeek = today.getDay();
     const diff = today.getDate() - dayOfWeek;
     const weekStart = new Date(today);
     weekStart.setDate(diff);
@@ -206,7 +97,7 @@ const Schedule = () => {
     duration: 60,
     notes: '',
     status: 'upcoming',
-    isWeekly: true, // إضافة خيار الجلسة الأسبوعية
+    isWeekly: true,
   });
 
   const handleCloseModal = () => {
@@ -255,139 +146,95 @@ const Schedule = () => {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // تحديث بيانات الطلاب من localStorage للتأكد من أنها محدثة
-    const savedStudents = localStorage.getItem('students');
-    const currentStudents = savedStudents ? JSON.parse(savedStudents) : [];
-
-    const selectedStudent = currentStudents.find(student => student.id === formData.studentId);
-
+    const selectedStudent = students.find(student => String(student.id) === String(formData.studentId));
     if (!selectedStudent) {
       alert('الرجاء اختيار طالب صالح');
       return;
     }
 
     const sessionDateTime = new Date(`${formData.date}T${formData.time}`);
+    const studentSummary = { id: selectedStudent.id, name: selectedStudent.name };
 
-    if (modalMode === 'add') {
-      // إنشاء مصفوفة لتخزين الجلسات الجديدة
-      const newSessions = [];
+    try {
+      if (modalMode === 'add') {
+        const baseId = Date.now();
+        const newSessions = [];
 
-      // إنشاء الجلسة الأولى
-      const firstSession = {
-        id: Date.now().toString(),
-        student: selectedStudent,
-        date: sessionDateTime.toISOString(),
-        duration: parseInt(formData.duration),
-        status: formData.status,
-        notes: formData.notes,
-        isWeekly: formData.isWeekly,
-      };
+        const firstSession = {
+          id: String(baseId),
+          studentId: selectedStudent.id,
+          student: selectedStudent,
+          date: sessionDateTime.toISOString(),
+          duration: parseInt(formData.duration, 10),
+          status: formData.status,
+          notes: formData.notes,
+          isWeekly: formData.isWeekly,
+        };
+        newSessions.push(firstSession);
 
-      // إضافة الجلسة الأولى إلى المصفوفة
-      newSessions.push(firstSession);
-
-      // إذا كانت الجلسة أسبوعية، أضف جلسات للأسابيع القادمة (8 أسابيع)
-      if (formData.isWeekly && formData.status === 'upcoming') {
-        for (let i = 1; i <= 8; i++) {
-          // إنشاء تاريخ الجلسة القادمة (أسبوع بعد الجلسة السابقة)
-          const nextSessionDate = new Date(sessionDateTime);
-          nextSessionDate.setDate(nextSessionDate.getDate() + (i * 7));
-
-          // إنشاء جلسة جديدة
-          const nextSession = {
-            id: Date.now().toString() + i,
-            student: selectedStudent,
-            date: nextSessionDate.toISOString(),
-            duration: parseInt(formData.duration),
-            status: 'upcoming',
-            notes: formData.notes,
-            isWeekly: formData.isWeekly,
-          };
-
-          // إضافة الجلسة إلى المصفوفة
-          newSessions.push(nextSession);
-        }
-      }
-
-      // إضافة الجلسات الجديدة إلى قائمة الجلسات
-      setSessions([...sessions, ...newSessions]);
-
-      // تحديث بيانات الطالب
-      if (formData.status === 'upcoming') {
-        // تحديث الجلسة القادمة للطالب
-        const studentKey = `student_${selectedStudent.id}`;
-        const savedStudent = localStorage.getItem(studentKey);
-        if (savedStudent) {
-          const studentData = JSON.parse(savedStudent);
-          studentData.nextSession = formData.date;
-          localStorage.setItem(studentKey, JSON.stringify(studentData));
-        }
-
-        // تحديث الطالب في قائمة الطلاب
-        const updatedStudents = currentStudents.map(s => {
-          if (s.id === selectedStudent.id) {
-            return {
-              ...s,
-              nextSession: formData.date
-            };
+        if (formData.isWeekly && formData.status === 'upcoming') {
+          for (let i = 1; i <= 8; i++) {
+            const nextSessionDate = new Date(sessionDateTime);
+            nextSessionDate.setDate(nextSessionDate.getDate() + (i * 7));
+            newSessions.push({
+              id: `${baseId}_${i}`,
+              studentId: selectedStudent.id,
+              student: selectedStudent,
+              date: nextSessionDate.toISOString(),
+              duration: parseInt(formData.duration, 10),
+              status: 'upcoming',
+              notes: formData.notes,
+              isWeekly: formData.isWeekly,
+            });
           }
-          return s;
-        });
-        localStorage.setItem('students', JSON.stringify(updatedStudents));
-      }
-    } else {
-      // تحرير جلسة موجودة
-      const updatedSessions = sessions.map(session => {
-        if (session.id === selectedSession.id) {
-          return {
-            ...session,
-            student: selectedStudent,
-            date: sessionDateTime.toISOString(),
-            duration: parseInt(formData.duration),
-            status: formData.status,
-            notes: formData.notes,
-            isWeekly: formData.isWeekly,
-          };
-        }
-        return session;
-      });
-
-      setSessions(updatedSessions);
-
-      // تحديث بيانات الطالب
-      if (formData.status === 'completed' && selectedSession.status !== 'completed') {
-        // تحديث آخر جلسة للطالب
-        const studentKey = `student_${selectedStudent.id}`;
-        const savedStudent = localStorage.getItem(studentKey);
-        if (savedStudent) {
-          const studentData = JSON.parse(savedStudent);
-          studentData.lastSession = formData.date;
-          localStorage.setItem(studentKey, JSON.stringify(studentData));
         }
 
-        // تحديث الطالب في قائمة الطلاب
-        const updatedStudents = currentStudents.map(s => {
-          if (s.id === selectedStudent.id) {
-            return {
-              ...s,
-              lastSession: formData.date
-            };
-          }
-          return s;
-        });
-        localStorage.setItem('students', JSON.stringify(updatedStudents));
+        await Promise.all(
+          newSessions.map((s) => saveSession({ ...s, student: studentSummary }))
+        );
+        setSessions(prev => [...prev, ...newSessions]);
+
+        if (formData.status === 'upcoming') {
+          await saveStudent({ ...selectedStudent, nextSession: formData.date, updatedAt: new Date().toISOString() });
+        }
+      } else {
+        const updatedSession = {
+          ...selectedSession,
+          studentId: selectedStudent.id,
+          student: selectedStudent,
+          date: sessionDateTime.toISOString(),
+          duration: parseInt(formData.duration, 10),
+          status: formData.status,
+          notes: formData.notes,
+          isWeekly: formData.isWeekly,
+        };
+
+        await saveSession({ ...updatedSession, student: studentSummary });
+        setSessions(prev => prev.map(s => (s.id === selectedSession.id ? updatedSession : s)));
+
+        if (formData.status === 'completed' && selectedSession.status !== 'completed') {
+          await saveStudent({ ...selectedStudent, lastSession: formData.date, updatedAt: new Date().toISOString() });
+        }
       }
+
+      handleCloseModal();
+    } catch (error) {
+      console.error('Error saving session to Firestore:', error);
+      alert('حدث خطأ أثناء حفظ الموعد في قاعدة البيانات');
     }
-
-    handleCloseModal();
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm(t('common.confirm'))) {
-      setSessions(sessions.filter(session => session.id !== id));
+      try {
+        await deleteSession(id);
+        setSessions(prev => prev.filter(session => session.id !== id));
+      } catch (error) {
+        console.error('Error deleting session from Firestore:', error);
+      }
     }
   };
 
@@ -529,7 +376,7 @@ const Schedule = () => {
                         style={{ minHeight: '400px' }}
                       >
                         <Card.Header
-                          className={`text-center ${day.toDateString() === new Date().toDateString() ? 'bg-primary text-white' : 'bg-light'}`}
+                          className={`text-center ${day.toDateString() === new Date().toDateString() ? 'bg-primary text-white' : 'bg-body-tertiary'}`}
                         >
                           <h5 className="mb-0">{dayNames[day.getDay()]}</h5>
                           <small>{day.toLocaleDateString('ar-SA', { day: 'numeric', month: 'long' })}</small>
@@ -816,7 +663,7 @@ const Schedule = () => {
                     </Form.Label>
                   </div>
                   {formData.isWeekly && formData.status === 'upcoming' && (
-                    <div className="mt-2 p-2 bg-light rounded border">
+                    <div className="mt-2 p-2 bg-body-tertiary rounded border">
                       <div className="d-flex align-items-center text-primary mb-1">
                         <i className="bi bi-info-circle me-2"></i>
                         <strong>معلومات عن الجلسات الأسبوعية</strong>

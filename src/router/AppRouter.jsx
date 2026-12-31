@@ -21,143 +21,153 @@ import Profile from '../pages/Profile';
 import Contact from '../pages/Contact';
 import NotFound from '../pages/NotFound';
 
-const AppRouter = () => {
+// Protected route component
+const ProtectedRoute = ({ children, adminOnly = false }) => {
   const { isAuthenticated, user } = useSelector((state) => state.auth);
 
-  // Protected route component
-  const ProtectedRoute = ({ children, adminOnly = false }) => {
-    console.log('ProtectedRoute check - isAuthenticated:', isAuthenticated);
-    console.log('ProtectedRoute check - user:', user);
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
-    if (!isAuthenticated) {
-      console.log('Not authenticated, redirecting to login');
-      return <Navigate to="/login" replace />;
-    }
+  if (adminOnly && user?.role !== 'admin') {
+    return <Navigate to="/dashboard" replace />;
+  }
 
-    if (adminOnly && user?.role !== 'admin') {
-      console.log('Not admin, redirecting to dashboard');
-      return <Navigate to="/dashboard" replace />;
-    }
+  return children;
+};
 
-    console.log('Access granted to protected route');
-    return children;
-  };
+// Guest-only route component
+const GuestRoute = ({ children }) => {
+  const { isAuthenticated } = useSelector((state) => state.auth);
+  return isAuthenticated ? <Navigate to="/dashboard" replace /> : children;
+};
 
-  const router = createBrowserRouter([
-    {
-      path: '/',
-      element: <MainLayout />,
-      children: [
-        {
-          index: true,
-          element: <Home />,
-        },
-        {
-          path: 'dashboard',
-          element: (
-            <ProtectedRoute>
-              <Dashboard />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'students',
-          element: (
-            <ProtectedRoute>
-              <Students />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'students/:id',
-          element: (
-            <ProtectedRoute>
-              <StudentDetails />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'students/edit/:id',
-          element: (
-            <ProtectedRoute>
-              <StudentDetails isEditMode={true} />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'schedule',
-          element: (
-            <ProtectedRoute>
-              <Schedule />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'review',
-          element: (
-            <ProtectedRoute>
-              <Review />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'competitions',
-          element: (
-            <ProtectedRoute>
-              <Competitions />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'settings',
-          element: (
-            <ProtectedRoute>
-              <Settings />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'notifications',
-          element: (
-            <ProtectedRoute>
-              <Notifications />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'profile',
-          element: (
-            <ProtectedRoute>
-              <Profile />
-            </ProtectedRoute>
-          ),
-        },
-        {
-          path: 'contact',
-          element: <Contact />,
-        },
-      ],
-    },
-    {
-      path: '/',
-      element: <AuthLayout />,
-      children: [
-        {
-          path: 'login',
-          element: isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />,
-        },
-        {
-          path: 'register',
-          element: isAuthenticated ? <Navigate to="/dashboard" replace /> : <Register />,
-        },
-      ],
-    },
-    {
-      path: '*',
-      element: <NotFound />,
-    },
-  ]);
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <MainLayout />,
+    children: [
+      {
+        index: true,
+        element: <Home />,
+      },
+      {
+        path: 'dashboard',
+        element: (
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'students',
+        element: (
+          <ProtectedRoute>
+            <Students />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'students/:id',
+        element: (
+          <ProtectedRoute>
+            <StudentDetails />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'students/edit/:id',
+        element: (
+          <ProtectedRoute>
+            <StudentDetails isEditMode={true} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'schedule',
+        element: (
+          <ProtectedRoute>
+            <Schedule />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'review',
+        element: (
+          <ProtectedRoute>
+            <Review />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'competitions',
+        element: (
+          <ProtectedRoute>
+            <Competitions />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <ProtectedRoute>
+            <Settings />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'notifications',
+        element: (
+          <ProtectedRoute>
+            <Notifications />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'profile',
+        element: (
+          <ProtectedRoute>
+            <Profile />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'contact',
+        element: <Contact />,
+      },
+    ],
+  },
+  {
+    path: '/',
+    element: <AuthLayout />,
+    children: [
+      {
+        path: 'login',
+        element: (
+          <GuestRoute>
+            <Login />
+          </GuestRoute>
+        ),
+      },
+      {
+        path: 'register',
+        element: (
+          <GuestRoute>
+            <Register />
+          </GuestRoute>
+        ),
+      },
+    ],
+  },
+  {
+    path: '*',
+    element: <NotFound />,
+  },
+], {
+  basename: import.meta.env.BASE_URL,
+});
 
+const AppRouter = () => {
   return <RouterProvider router={router} />;
 };
 

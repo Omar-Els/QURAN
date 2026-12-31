@@ -6,42 +6,34 @@ import { Navbar as BootstrapNavbar, Container, Nav, NavDropdown, Badge } from 'r
 import { motion } from 'framer-motion';
 
 import { logout } from '../features/auth/authSlice';
-import ThemeToggle from './ThemeToggle';
+import { getNotifications } from '../services/firestoreService';
+import { logoutFromFirebase } from '../services/authService';
 
 // مكون شارة الإشعارات
 const NotificationBadge = () => {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    // تحديث عدد الإشعارات غير المقروءة
-    const updateUnreadCount = () => {
-      const savedNotifications = localStorage.getItem('notifications');
-      if (savedNotifications) {
-        const notifications = JSON.parse(savedNotifications);
-        const unread = notifications.filter(notification => !notification.read).length;
-        setUnreadCount(unread);
+    let active = true;
+    const updateUnreadCount = async () => {
+      try {
+        const notifications = await getNotifications();
+        if (active) {
+          setUnreadCount(notifications.filter(notification => !notification.read).length);
+        }
+      } catch {
+        // Ignore transient network errors in badge polling
       }
     };
 
-    // تحديث عدد الإشعارات عند تحميل المكون
     updateUnreadCount();
-
-    // تحديث عدد الإشعارات كل 30 ثانية
     const intervalId = setInterval(updateUnreadCount, 30000);
+    window.addEventListener('notificationschange', updateUnreadCount);
 
-    // إضافة مستمع للتغييرات في localStorage
-    const handleStorageChange = (e) => {
-      if (e.key === 'notifications') {
-        updateUnreadCount();
-      }
-    };
-
-    window.addEventListener('storage', handleStorageChange);
-
-    // تنظيف
     return () => {
+      active = false;
       clearInterval(intervalId);
-      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('notificationschange', updateUnreadCount);
     };
   }, []);
 
@@ -68,33 +60,15 @@ const NotificationBadge = () => {
 };
 
 const Navbar = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, user } = useSelector((state) => state.auth);
   const [expanded, setExpanded] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  // const [showLoginModal, setShowLoginModal] = useState(false);
   const [visible, setVisible] = useState(true);
   const lastScrollY = useRef(0);
-
-  // Check if screen is mobile
-  useEffect(() => {
-    const checkIfMobile = () => {
-      setIsMobile(window.innerWidth < 992);
-    };
-
-    // Initial check
-    checkIfMobile();
-
-    // Add event listener for window resize
-    window.addEventListener('resize', checkIfMobile);
-
-    // Cleanup
-    return () => window.removeEventListener('resize', checkIfMobile);
-  }, []);
 
   // Handle scroll effect
   useEffect(() => {
@@ -142,19 +116,11 @@ const Navbar = () => {
     };
   }, []);
 
-  const handleLogout = () => {
-    console.log('Logging out user');
+  const handleLogout = async () => {
+    await logoutFromFirebase();
     dispatch(logout());
-
-    // Force navigation to home page after logout
-    console.log('Redirecting to home page');
-    window.location.href = '/';
     setExpanded(false);
-  };
-
-  const changeLanguage = (lng) => {
-    i18n.changeLanguage(lng);
-    setExpanded(false);
+    navigate('/', { replace: true });
   };
 
   // Handle protected link clicks
@@ -280,6 +246,7 @@ const Navbar = () => {
     @media (min-width: 992px) {
       .navbar-links-wrapper {
         max-height: none;
+        overflow: visible;
       }
     }
 
@@ -449,23 +416,27 @@ const Navbar = () => {
     }
 
     /* إصلاح القائمة المنسدلة */
-    .dropdown-menu {
+    .navbar-main .dropdown-menu {
       width: auto !important;
       min-width: 200px !important;
-      max-width: 100% !important;
-      right: 0 !important;
-      left: auto !important;
+      max-width: 90vw !important;
       margin-top: 0.5rem !important;
       border-radius: 10px !important;
-      border: none !important;
-      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2) !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3) !important;
       overflow: hidden !important;
       padding: 0.5rem !important;
+      z-index: 1050 !important;
     }
 
-    html[dir="rtl"] .dropdown-menu {
-      right: auto !important;
+    html[dir="ltr"] .navbar-main .dropdown-menu {
       left: 0 !important;
+      right: auto !important;
+    }
+
+    html[dir="rtl"] .navbar-main .dropdown-menu {
+      right: 0 !important;
+      left: auto !important;
     }
 
     .dropdown-item-custom {
@@ -529,14 +500,14 @@ const Navbar = () => {
                 whileHover={{ scale: 1.05 }}
                 transition={{ type: "spring", stiffness: 400, damping: 10 }}
               >
-                نظام متكامل لتحفيظ القرآن الكريم
+                {t('app.description')}
               </motion.span>
               <motion.span
                 className="brand-text fw-bold d-inline d-lg-none"
                 whileHover={{ scale: 1.05 }}
                 transition={{ type: "spring", stiffness: 400, damping: 10 }}
               >
-                القرآن الكريم
+                {t('app.title')}
               </motion.span>
             </BootstrapNavbar.Brand>
           </div>
@@ -563,7 +534,7 @@ const Navbar = () => {
                       className={`${location.pathname === '/' ? 'nav-item-active' : ''}`}
                     >
                       <i className="bi bi-house-door me-2"></i>
-                      الرئيسية
+                      {t('nav.home')}
                     </Nav.Link>
                   </motion.div>
                 </div>
@@ -581,7 +552,7 @@ const Navbar = () => {
                       onClick={(e) => handleProtectedLink(e, '/dashboard')}
                     >
                       <i className="bi bi-speedometer2 me-2"></i>
-                      لوحة التحكم
+                      {t('nav.dashboard')}
                     </Nav.Link>
                   </motion.div>
                 </div>
@@ -598,7 +569,7 @@ const Navbar = () => {
                       onClick={(e) => handleProtectedLink(e, '/students')}
                     >
                       <i className="bi bi-people me-2"></i>
-                      الطلاب
+                      {t('nav.students')}
                     </Nav.Link>
                   </motion.div>
                 </div>
@@ -610,9 +581,9 @@ const Navbar = () => {
                     whileTap={{ y: 1 }}
                   >
                     <NavDropdown
-                      title={<><i className="bi bi-three-dots me-2"></i>المزيد</>}
+                      title={<><i className="bi bi-three-dots me-2"></i>{t('more')}</>}
                       id="more-dropdown"
-                      className={`${['/schedule', '/review', '/competitions', '/settings', '/notifications'].includes(location.pathname) ? 'nav-item-active' : ''}`}
+                      className={`${['/schedule', '/review', '/competitions', '/settings', '/notifications', '/contact'].includes(location.pathname) ? 'nav-item-active' : ''}`}
                       menuVariant="dark"
                     >
                 <NavDropdown.Item
@@ -663,7 +634,7 @@ const Navbar = () => {
                 >
                   <div className="d-flex align-items-center">
                     <i className="bi bi-bell me-2 text-success"></i>
-                    <span className="dropdown-item-text">الإشعارات</span>
+                    <span className="dropdown-item-text">{t('nav.notifications')}</span>
                     {isAuthenticated && <NotificationBadge />}
                   </div>
                 </NavDropdown.Item>
@@ -685,12 +656,12 @@ const Navbar = () => {
                   as={Link}
                   to="/contact"
                   active={location.pathname === '/contact'}
-                  onClick={(e) => handleProtectedLink(e, '/contact')}
+                  onClick={() => setExpanded(false)}
                   className="dropdown-item-custom"
                 >
                   <div className="d-flex align-items-center">
                     <i className="bi bi-chat-dots me-2 text-success"></i>
-                    <span className="dropdown-item-text">تواصل معنا</span>
+                    <span className="dropdown-item-text">{t('nav.contact')}</span>
                   </div>
                 </NavDropdown.Item>
 
@@ -706,7 +677,7 @@ const Navbar = () => {
                     >
                       <div className="d-flex align-items-center">
                         <i className="bi bi-person-circle me-2 text-success"></i>
-                        <span className="dropdown-item-text">الملف الشخصي</span>
+                        <span className="dropdown-item-text">{t('nav.profile')}</span>
                       </div>
                     </NavDropdown.Item>
                     <NavDropdown.Item

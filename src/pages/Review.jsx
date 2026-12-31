@@ -1,79 +1,68 @@
 import { useState, useEffect } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
+import { getReviews, saveReview, deleteReview } from '../services/firestoreService';
+
+const SURAHS = [
+  { id: 1, name: 'الفاتحة', verses: 7 },
+  { id: 2, name: 'البقرة', verses: 286 },
+  { id: 3, name: 'آل عمران', verses: 200 },
+  { id: 4, name: 'النساء', verses: 176 },
+  { id: 5, name: 'المائدة', verses: 120 },
+  { id: 6, name: 'الأنعام', verses: 165 },
+  { id: 7, name: 'الأعراف', verses: 206 },
+  { id: 8, name: 'الأنفال', verses: 75 },
+  { id: 9, name: 'التوبة', verses: 129 },
+  { id: 10, name: 'يونس', verses: 109 },
+  { id: 11, name: 'هود', verses: 123 },
+  { id: 12, name: 'يوسف', verses: 111 },
+  { id: 13, name: 'الرعد', verses: 43 },
+  { id: 14, name: 'إبراهيم', verses: 52 },
+  { id: 15, name: 'الحجر', verses: 99 },
+  { id: 16, name: 'النحل', verses: 128 },
+  { id: 17, name: 'الإسراء', verses: 111 },
+  { id: 18, name: 'الكهف', verses: 110 },
+  { id: 19, name: 'مريم', verses: 98 },
+  { id: 20, name: 'طه', verses: 135 },
+  { id: 21, name: 'الأنبياء', verses: 112 },
+  { id: 22, name: 'الحج', verses: 78 },
+  { id: 23, name: 'المؤمنون', verses: 118 },
+  { id: 24, name: 'النور', verses: 64 },
+  { id: 25, name: 'الفرقان', verses: 77 },
+  { id: 26, name: 'الشعراء', verses: 227 },
+  { id: 27, name: 'النمل', verses: 93 },
+  { id: 28, name: 'القصص', verses: 88 },
+  { id: 29, name: 'العنكبوت', verses: 69 },
+  { id: 30, name: 'الروم', verses: 60 },
+];
 
 const Review = () => {
   const { t } = useTranslation();
-  const dispatch = useDispatch();
+  const surahs = SURAHS;
 
-  // بيانات السور الثابتة
-  const surahs = [
-    { id: 1, name: 'الفاتحة', verses: 7 },
-    { id: 2, name: 'البقرة', verses: 286 },
-    { id: 3, name: 'آل عمران', verses: 200 },
-    { id: 4, name: 'النساء', verses: 176 },
-    { id: 5, name: 'المائدة', verses: 120 },
-    { id: 6, name: 'الأنعام', verses: 165 },
-    { id: 7, name: 'الأعراف', verses: 206 },
-    { id: 8, name: 'الأنفال', verses: 75 },
-    { id: 9, name: 'التوبة', verses: 129 },
-    { id: 10, name: 'يونس', verses: 109 },
-    { id: 11, name: 'هود', verses: 123 },
-    { id: 12, name: 'يوسف', verses: 111 },
-    { id: 13, name: 'الرعد', verses: 43 },
-    { id: 14, name: 'إبراهيم', verses: 52 },
-    { id: 15, name: 'الحجر', verses: 99 },
-    { id: 16, name: 'النحل', verses: 128 },
-    { id: 17, name: 'الإسراء', verses: 111 },
-    { id: 18, name: 'الكهف', verses: 110 },
-    { id: 19, name: 'مريم', verses: 98 },
-    { id: 20, name: 'طه', verses: 135 },
-    { id: 21, name: 'الأنبياء', verses: 112 },
-    { id: 22, name: 'الحج', verses: 78 },
-    { id: 23, name: 'المؤمنون', verses: 118 },
-    { id: 24, name: 'النور', verses: 64 },
-    { id: 25, name: 'الفرقان', verses: 77 },
-    { id: 26, name: 'الشعراء', verses: 227 },
-    { id: 27, name: 'النمل', verses: 93 },
-    { id: 28, name: 'القصص', verses: 88 },
-    { id: 29, name: 'العنكبوت', verses: 69 },
-    { id: 30, name: 'الروم', verses: 60 },
-  ];
+  const [reviews, setReviews] = useState([]);
 
-  // استرجاع بيانات المراجعات من localStorage
-  const [reviews, setReviews] = useState(() => {
-    const savedReviews = localStorage.getItem('reviews');
-
-    if (savedReviews) {
-      try {
-        // تحويل بيانات السور المخزنة إلى كائنات سور حقيقية
-        const parsedReviews = JSON.parse(savedReviews);
-        return parsedReviews.map(review => ({
-          ...review,
-          surah: surahs.find(s => s.id === review.surahId) || surahs[0]
-        }));
-      } catch (error) {
-        console.error('Error parsing saved reviews:', error);
-        return [];
-      }
-    } else {
-      return [];
-    }
-  });
-
-  // حفظ بيانات المراجعات في localStorage عند تغييرها
   useEffect(() => {
-    // تحويل كائنات السور إلى معرفات فقط للتخزين
-    const reviewsToSave = reviews.map(review => ({
-      ...review,
-      surahId: review.surah.id,
-      surah: undefined
-    }));
-
-    localStorage.setItem('reviews', JSON.stringify(reviewsToSave));
-  }, [reviews]);
+    let active = true;
+    const loadReviews = async () => {
+      try {
+        const list = await getReviews();
+        if (active) {
+          setReviews(
+            list.map((review) => ({
+              ...review,
+              surah: SURAHS.find((s) => s.id === Number(review.surahId)) || SURAHS[0],
+            }))
+          );
+        }
+      } catch (error) {
+        console.error('Error loading reviews from Firestore:', error);
+      }
+    };
+    loadReviews();
+    return () => { active = false; };
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
@@ -132,15 +121,14 @@ const Review = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
 
-    // إذا تم تغيير السورة، قم بإعادة تعيين قيم الآيات
     if (name === 'surahId' && value) {
-      const selectedSurah = surahs.find(surah => surah.id === parseInt(value));
+      const selectedSurah = surahs.find(surah => surah.id === parseInt(value, 10));
       if (selectedSurah) {
         setFormData({
           ...formData,
           [name]: value,
           fromVerse: 1,
-          toVerse: Math.min(10, selectedSurah.verses) // الآيات 1-10 أو أقل إذا كانت السورة أقصر
+          toVerse: Math.min(10, selectedSurah.verses)
         });
         return;
       }
@@ -152,19 +140,18 @@ const Review = () => {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const selectedSurah = surahs.find(surah => surah.id === parseInt(formData.surahId));
+    const selectedSurah = surahs.find(surah => surah.id === parseInt(formData.surahId, 10));
 
     if (!selectedSurah) {
       alert('الرجاء اختيار سورة صالحة');
       return;
     }
 
-    // التحقق من صحة الآيات
-    const fromVerse = parseInt(formData.fromVerse);
-    const toVerse = parseInt(formData.toVerse);
+    const fromVerse = parseInt(formData.fromVerse, 10);
+    const toVerse = parseInt(formData.toVerse, 10);
 
     if (fromVerse > toVerse) {
       alert('يجب أن تكون الآية الأولى أقل من أو تساوي الآية الأخيرة');
@@ -176,45 +163,53 @@ const Review = () => {
       return;
     }
 
-    if (modalMode === 'add') {
-      // إضافة مراجعة جديدة
-      const newReview = {
-        id: Date.now().toString(),
-        date: formData.date,
-        surah: selectedSurah,
-        fromVerse: fromVerse,
-        toVerse: toVerse,
-        rating: parseInt(formData.rating),
-        notes: formData.notes,
-      };
+    try {
+      if (modalMode === 'add') {
+        const id = Date.now().toString();
+        const docPayload = {
+          id,
+          date: formData.date,
+          surahId: selectedSurah.id,
+          surahName: selectedSurah.name,
+          fromVerse,
+          toVerse,
+          rating: parseInt(formData.rating, 10),
+          notes: formData.notes,
+        };
+        await saveReview(docPayload);
+        setReviews(prev => [...prev, { ...docPayload, surah: selectedSurah }]);
+      } else {
+        const docPayload = {
+          id: selectedReview.id,
+          date: formData.date,
+          surahId: selectedSurah.id,
+          surahName: selectedSurah.name,
+          fromVerse,
+          toVerse,
+          rating: parseInt(formData.rating, 10),
+          notes: formData.notes,
+        };
+        await saveReview(docPayload);
+        setReviews(prev =>
+          prev.map(r => (r.id === selectedReview.id ? { ...docPayload, surah: selectedSurah } : r))
+        );
+      }
 
-      setReviews([...reviews, newReview]);
-    } else {
-      // تعديل مراجعة موجودة
-      const updatedReviews = reviews.map(review => {
-        if (review.id === selectedReview.id) {
-          return {
-            ...review,
-            date: formData.date,
-            surah: selectedSurah,
-            fromVerse: fromVerse,
-            toVerse: toVerse,
-            rating: parseInt(formData.rating),
-            notes: formData.notes,
-          };
-        }
-        return review;
-      });
-
-      setReviews(updatedReviews);
+      handleCloseModal();
+    } catch (error) {
+      console.error('Error saving review to Firestore:', error);
+      alert('حدث خطأ أثناء حفظ المراجعة في قاعدة البيانات');
     }
-
-    handleCloseModal();
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm(t('common.confirm'))) {
-      setReviews(reviews.filter(review => review.id !== id));
+      try {
+        await deleteReview(id);
+        setReviews(prev => prev.filter(review => review.id !== id));
+      } catch (error) {
+        console.error('Error deleting review from Firestore:', error);
+      }
     }
   };
 
@@ -272,7 +267,7 @@ const Review = () => {
                 <Card.Body className="text-center p-4">
                   <i className="bi bi-journal-check fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">إجمالي المراجعات</Card.Title>
-                  <Card.Text className="fs-1 fw-bold text-dark mt-2">
+                  <Card.Text className="fs-1 fw-bold text-body mt-2">
                     {reviews.length}
                   </Card.Text>
                   <small className="text-muted">إجمالي عدد المراجعات المسجلة</small>
@@ -291,7 +286,7 @@ const Review = () => {
                 <Card.Body className="text-center p-4">
                   <i className="bi bi-calendar-check fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">مراجعات الشهر</Card.Title>
-                  <Card.Text className="fs-1 fw-bold text-dark mt-2">
+                  <Card.Text className="fs-1 fw-bold text-body mt-2">
                     {reviews.filter(review => {
                       const reviewDate = new Date(review.date);
                       const now = new Date();
@@ -315,7 +310,7 @@ const Review = () => {
                 <Card.Body className="text-center p-4">
                   <i className="bi bi-star-fill fs-1 text-success mb-3"></i>
                   <Card.Title className="text-success fw-bold">متوسط التقييم</Card.Title>
-                  <Card.Text className="fs-1 fw-bold text-dark mt-2">
+                  <Card.Text className="fs-1 fw-bold text-body mt-2">
                     {reviews.length > 0
                       ? (reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1)
                       : '-'}
@@ -330,7 +325,7 @@ const Review = () => {
         {/* إضافة CSS للبطاقات */}
         <style jsx="true">{`
           .bg-success-light {
-            background-color: rgba(76, 175, 80, 0.05);
+            background-color: rgba(76, 175, 80, 0.08);
           }
 
           .stat-card {
@@ -394,7 +389,7 @@ const Review = () => {
           transition={{ duration: 0.5, delay: 0.5 }}
         >
           <Card className="border-0 shadow-sm">
-            <Card.Header className="bg-white py-3">
+            <Card.Header className="bg-body-tertiary py-3">
               <h5 className="mb-0 text-success">
                 <i className="bi bi-list-check me-2"></i>
                 سجل المراجعات
@@ -403,7 +398,7 @@ const Review = () => {
             <Card.Body>
               <div className="table-responsive">
                 <Table hover className="align-middle">
-                  <thead className="bg-light">
+                  <thead>
                     <tr>
                       <th className="text-success">{t('review.date')}</th>
                       <th className="text-success">{t('review.surah')}</th>
@@ -496,7 +491,7 @@ const Review = () => {
                       <tr>
                         <td colSpan="6" className="text-center py-5">
                           <div className="empty-state">
-                            <div className="empty-state-icon bg-light rounded-circle mb-3">
+                            <div className="empty-state-icon bg-body-secondary rounded-circle mb-3">
                               <i className="bi bi-journal-x fs-1 text-muted"></i>
                             </div>
                             <h5 className="text-muted">{t('common.noData')}</h5>

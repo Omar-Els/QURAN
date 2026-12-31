@@ -7,17 +7,18 @@ const ThemeToggle = ({ fixed = false }) => {
   const [isDarkMode, setIsDarkMode] = useState(false);
 
   useEffect(() => {
-    // Check if user has a theme preference in localStorage
-    const savedTheme = localStorage.getItem('theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const syncTheme = () => {
+      const savedTheme = localStorage.getItem('theme');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const resolvedTheme = savedTheme || (prefersDark ? 'dark' : 'light');
 
-    if (savedTheme) {
-      setIsDarkMode(savedTheme === 'dark');
-      document.documentElement.setAttribute('data-bs-theme', savedTheme);
-    } else if (prefersDark) {
-      setIsDarkMode(true);
-      document.documentElement.setAttribute('data-bs-theme', 'dark');
-    }
+      setIsDarkMode(resolvedTheme === 'dark');
+      document.documentElement.setAttribute('data-bs-theme', resolvedTheme);
+    };
+
+    syncTheme();
+    window.addEventListener('themechange', syncTheme);
+    return () => window.removeEventListener('themechange', syncTheme);
   }, []);
 
   const toggleTheme = () => {
@@ -25,9 +26,11 @@ const ThemeToggle = ({ fixed = false }) => {
     setIsDarkMode(!isDarkMode);
     document.documentElement.setAttribute('data-bs-theme', newTheme);
     localStorage.setItem('theme', newTheme);
+    window.dispatchEvent(new Event('themechange'));
   };
 
   if (fixed) {
+    const toggleLabel = isDarkMode ? t('theme.lightMode') : t('theme.darkMode');
     return (
       <motion.button
         className="theme-toggle-btn"
@@ -41,7 +44,8 @@ const ThemeToggle = ({ fixed = false }) => {
         initial={{ opacity: 0, scale: 0.5 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.3 }}
-        title={isDarkMode ? t('theme.lightMode') : t('theme.darkMode')}
+        title={toggleLabel}
+        aria-label={toggleLabel}
       >
         <motion.i
           className={isDarkMode ? "bi bi-sun-fill" : "bi bi-moon-fill"}

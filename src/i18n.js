@@ -20,7 +20,9 @@ i18n
         translation: enTranslation
       }
     },
+    lng: localStorage.getItem('i18nextLng') || 'ar',
     fallbackLng: 'ar',
+    supportedLngs: ['ar', 'en'],
     debug: false,
 
     interpolation: {
@@ -28,7 +30,7 @@ i18n
     },
 
     detection: {
-      order: ['localStorage', 'navigator'],
+      order: ['localStorage'],
       caches: ['localStorage'],
     }
   });

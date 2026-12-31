@@ -1,306 +1,214 @@
 import React, { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Badge, Button, Form, Modal } from 'react-bootstrap';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useTranslation } from 'react-i18next';
-import { useSelector } from 'react-redux';
+import {
+  getNotifications,
+  getStudents,
+  getSessions,
+  getCompetitions,
+  saveNotification,
+  saveNotificationsBatch,
+  deleteNotificationDoc,
+  clearAllNotifications,
+} from '../services/firestoreService';
 
 const Notifications = () => {
-  const { t } = useTranslation();
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
-
-  // حالة الإشعارات
-  const [notifications, setNotifications] = useState(() => {
-    const savedNotifications = localStorage.getItem('notifications');
-    return savedNotifications ? JSON.parse(savedNotifications) : [];
-  });
-
-  // حالة الطلاب
-  const [students, setStudents] = useState(() => {
-    const savedStudents = localStorage.getItem('students');
-    return savedStudents ? JSON.parse(savedStudents) : [];
-  });
-
-  // حالة الجلسات
-  const [sessions, setSessions] = useState(() => {
-    const savedSessions = localStorage.getItem('sessions');
-    return savedSessions ? JSON.parse(savedSessions) : [];
-  });
-
-  // حالة المسابقات
-  const [competitions, setCompetitions] = useState(() => {
-    const savedCompetitions = localStorage.getItem('competitions');
-    return savedCompetitions ? JSON.parse(savedCompetitions) : [];
-  });
-
-  // حالة الفلتر
+  const [notifications, setNotifications] = useState([]);
   const [filter, setFilter] = useState('all'); // 'all', 'unread', 'read'
-
-  // حالة النافذة المنبثقة
   const [showModal, setShowModal] = useState(false);
   const [modalNotification, setModalNotification] = useState(null);
 
-  // حفظ الإشعارات في localStorage
+  // تحميل البيانات من Cloud Firestore وإنشاء الإشعارات الناقصة بدون تكرار
   useEffect(() => {
-    localStorage.setItem('notifications', JSON.stringify(notifications));
-  }, [notifications]);
+    let active = true;
 
-  // إنشاء إشعارات للطلاب الجدد وتحديثات الطلاب
-  useEffect(() => {
-    // الحصول على التاريخ الحالي
-    const now = new Date();
+    const loadAndSyncNotifications = async () => {
+      try {
+        const [savedNotifications, students, sessions, competitions] = await Promise.all([
+          getNotifications(),
+          getStudents(),
+          getSessions(),
+          getCompetitions(),
+        ]);
 
-    // الحصول على تاريخ قبل 24 ساعة
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
+        if (!active) return;
 
-    // البحث عن الطلاب الجدد (تم إضافتهم خلال 24 ساعة)
-    const newStudents = students.filter(student => {
-      // التحقق من وجود تاريخ الإضافة
-      if (student.createdAt) {
-        const createdDate = new Date(student.createdAt);
-        return createdDate > yesterday;
-      }
-      return false;
-    });
+        const now = new Date();
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
 
-    // إنشاء إشعارات للطلاب الجدد
-    newStudents.forEach(student => {
-      // التحقق من وجود إشعار للطالب الجديد
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'new_student' && notification.studentId === student.id
-      );
+        const startOfDay = new Date(now);
+        startOfDay.setHours(0, 0, 0, 0);
+        const endOfDay = new Date(now);
+        endOfDay.setHours(23, 59, 59, 999);
+        const tomorrow = new Date(now);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const threeDaysLater = new Date(now);
+        threeDaysLater.setDate(threeDaysLater.getDate() + 3);
 
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const newNotification = {
-          id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-          type: 'new_student',
-          studentId: student.id,
-          title: 'طالب جديد',
-          message: `تم إضافة طالب جديد: ${student.name}`,
-          date: new Date().toISOString(),
-          read: false,
-          important: false,
-        };
+        const existingMap = new Map();
+        savedNotifications.forEach((n) => {
+          existingMap.set(n.id, n);
+        });
 
-        setNotifications(prev => [...prev, newNotification]);
-      }
-    });
+        const toCreate = [];
 
-    // البحث عن تحديثات الطلاب (تم تحديثهم خلال 24 ساعة)
-    const updatedStudents = students.filter(student => {
-      // التحقق من وجود تاريخ التحديث
-      if (student.updatedAt && (!student.createdAt || student.updatedAt !== student.createdAt)) {
-        const updatedDate = new Date(student.updatedAt);
-        return updatedDate > yesterday;
-      }
-      return false;
-    });
+        // إشعارات الطلاب الجدد والتحديثات
+        students.forEach((student) => {
+          if (student.createdAt && new Date(student.createdAt) > yesterday) {
+            const id = `new_student_${student.id}`;
+            if (!existingMap.has(id)) {
+              const item = {
+                id,
+                type: 'new_student',
+                studentId: student.id,
+                title: 'طالب جديد',
+                message: `تم إضافة طالب جديد: ${student.name}`,
+                date: student.createdAt,
+                read: false,
+                important: false,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
 
-    // إنشاء إشعارات لتحديثات الطلاب
-    updatedStudents.forEach(student => {
-      // التحقق من وجود إشعار لتحديث الطالب
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'student_update' &&
-        notification.studentId === student.id &&
-        new Date(notification.date) > yesterday
-      );
+          if (
+            student.updatedAt &&
+            (!student.createdAt || student.updatedAt !== student.createdAt) &&
+            new Date(student.updatedAt) > yesterday
+          ) {
+            const existsRecent = Array.from(existingMap.values()).some(
+              (n) =>
+                n.type === 'student_update' &&
+                n.studentId === student.id &&
+                new Date(n.date) > yesterday
+            );
+            if (!existsRecent) {
+              const id = `student_update_${student.id}_${Date.parse(student.updatedAt) || Date.now()}`;
+              const item = {
+                id,
+                type: 'student_update',
+                studentId: student.id,
+                title: 'تحديث بيانات طالب',
+                message: `تم تحديث بيانات الطالب: ${student.name}`,
+                date: student.updatedAt,
+                read: false,
+                important: false,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
+        });
 
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const newNotification = {
-          id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-          type: 'student_update',
-          studentId: student.id,
-          title: 'تحديث بيانات طالب',
-          message: `تم تحديث بيانات الطالب: ${student.name}`,
-          date: new Date().toISOString(),
-          read: false,
-          important: false,
-        };
-
-        setNotifications(prev => [...prev, newNotification]);
-      }
-    });
-  }, [students, notifications]);
-
-  // إنشاء إشعارات للجلسات القادمة والأحداث اليومية
-  useEffect(() => {
-    // الحصول على التاريخ الحالي
-    const now = new Date();
-
-    // الحصول على تاريخ بداية اليوم
-    const startOfDay = new Date(now);
-    startOfDay.setHours(0, 0, 0, 0);
-
-    // الحصول على تاريخ نهاية اليوم
-    const endOfDay = new Date(now);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    // الحصول على تاريخ بعد 24 ساعة
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    // البحث عن الجلسات القادمة خلال 24 ساعة
-    const upcomingSessions = sessions.filter(session => {
-      const sessionDate = new Date(session.date);
-      return session.status === 'upcoming' && sessionDate > now && sessionDate < tomorrow;
-    });
-
-    // البحث عن الجلسات اليوم
-    const todaySessions = sessions.filter(session => {
-      const sessionDate = new Date(session.date);
-      return sessionDate >= startOfDay && sessionDate <= endOfDay;
-    });
-
-    // إنشاء إشعارات للجلسات القادمة
-    upcomingSessions.forEach(session => {
-      // التحقق من وجود إشعار للجلسة
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'session_upcoming' && notification.sessionId === session.id
-      );
-
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const student = students.find(s => s.id === session.student.id);
-
-        if (student) {
+        // إشعارات الجلسات القادمة واليوم
+        sessions.forEach((session) => {
           const sessionDate = new Date(session.date);
-          const hoursUntilSession = Math.round((sessionDate - now) / (1000 * 60 * 60));
+          const student = students.find((s) => String(s.id) === String(session.studentId || session.student?.id));
+          if (!student || Number.isNaN(sessionDate.getTime())) return;
 
-          const newNotification = {
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-            type: 'session_upcoming',
-            sessionId: session.id,
-            studentId: student.id,
-            title: 'جلسة قادمة',
-            message: `لديك جلسة قادمة مع الطالب ${student.name} في ${new Date(session.date).toLocaleDateString('ar-SA')} الساعة ${new Date(session.date).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })} (بعد ${hoursUntilSession} ساعة)`,
-            date: new Date().toISOString(),
-            read: false,
-            important: true,
-          };
+          if (session.status === 'upcoming' && sessionDate > now && sessionDate < tomorrow) {
+            const id = `session_upcoming_${session.id}`;
+            if (!existingMap.has(id)) {
+              const hoursUntilSession = Math.round((sessionDate - now) / (1000 * 60 * 60));
+              const item = {
+                id,
+                type: 'session_upcoming',
+                sessionId: session.id,
+                studentId: student.id,
+                title: 'جلسة قادمة',
+                message: `لديك جلسة قادمة مع الطالب ${student.name} في ${sessionDate.toLocaleDateString('ar-SA')} الساعة ${sessionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })} (بعد ${hoursUntilSession} ساعة)`,
+                date: now.toISOString(),
+                read: false,
+                important: true,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
 
-          setNotifications(prev => [...prev, newNotification]);
+          if (sessionDate >= startOfDay && sessionDate <= endOfDay) {
+            const id = `session_today_${session.id}`;
+            if (!existingMap.has(id)) {
+              const isPast = sessionDate < now;
+              const item = {
+                id,
+                type: 'session_today',
+                sessionId: session.id,
+                studentId: student.id,
+                title: isPast ? 'جلسة اليوم (انتهت)' : 'جلسة اليوم',
+                message: `لديك جلسة ${isPast ? 'انتهت' : 'اليوم'} مع الطالب ${student.name} في الساعة ${sessionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}`,
+                date: now.toISOString(),
+                read: false,
+                important: true,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
+        });
+
+        // إشعارات المسابقات القادمة واليوم
+        competitions.forEach((competition) => {
+          const competitionDate = new Date(competition.date);
+          if (Number.isNaN(competitionDate.getTime())) return;
+
+          if (competitionDate > now && competitionDate < threeDaysLater) {
+            const id = `competition_upcoming_${competition.id}`;
+            if (!existingMap.has(id)) {
+              const daysUntilCompetition = Math.round((competitionDate - now) / (1000 * 60 * 60 * 24));
+              const item = {
+                id,
+                type: 'competition_upcoming',
+                competitionId: competition.id,
+                title: 'مسابقة قادمة',
+                message: `لديك مسابقة قادمة بعنوان "${competition.title}" في ${competitionDate.toLocaleDateString('ar-SA')} (بعد ${daysUntilCompetition} يوم)`,
+                date: now.toISOString(),
+                read: false,
+                important: true,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
+
+          if (competitionDate >= startOfDay && competitionDate <= endOfDay) {
+            const id = `competition_today_${competition.id}`;
+            if (!existingMap.has(id)) {
+              const isPast = competitionDate < now;
+              const item = {
+                id,
+                type: 'competition_today',
+                competitionId: competition.id,
+                title: isPast ? 'مسابقة اليوم (انتهت)' : 'مسابقة اليوم',
+                message: `لديك مسابقة ${isPast ? 'انتهت' : 'اليوم'} بعنوان "${competition.title}" في الساعة ${competitionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}`,
+                date: now.toISOString(),
+                read: false,
+                important: true,
+              };
+              existingMap.set(id, item);
+              toCreate.push(item);
+            }
+          }
+        });
+
+        if (toCreate.length > 0) {
+          await saveNotificationsBatch(toCreate);
+          window.dispatchEvent(new Event('notificationschange'));
         }
-      }
-    });
 
-    // إنشاء إشعارات للجلسات اليوم
-    todaySessions.forEach(session => {
-      // التحقق من وجود إشعار للجلسة اليومية
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'session_today' && notification.sessionId === session.id
-      );
-
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const student = students.find(s => s.id === session.student.id);
-
-        if (student) {
-          const sessionDate = new Date(session.date);
-          const isPast = sessionDate < now;
-
-          const newNotification = {
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-            type: 'session_today',
-            sessionId: session.id,
-            studentId: student.id,
-            title: isPast ? 'جلسة اليوم (انتهت)' : 'جلسة اليوم',
-            message: `لديك جلسة ${isPast ? 'انتهت' : 'اليوم'} مع الطالب ${student.name} في الساعة ${new Date(session.date).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}`,
-            date: new Date().toISOString(),
-            read: false,
-            important: true,
-          };
-
-          setNotifications(prev => [...prev, newNotification]);
+        if (active) {
+          setNotifications(Array.from(existingMap.values()));
         }
+      } catch (error) {
+        console.error('Error syncing notifications with Firestore:', error);
       }
-    });
-  }, [sessions, students, notifications]);
+    };
 
-  // إنشاء إشعارات للمسابقات القادمة واليوم
-  useEffect(() => {
-    // الحصول على التاريخ الحالي
-    const now = new Date();
-
-    // الحصول على تاريخ بداية اليوم
-    const startOfDay = new Date(now);
-    startOfDay.setHours(0, 0, 0, 0);
-
-    // الحصول على تاريخ نهاية اليوم
-    const endOfDay = new Date(now);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    // الحصول على تاريخ بعد 3 أيام
-    const threeDaysLater = new Date(now);
-    threeDaysLater.setDate(threeDaysLater.getDate() + 3);
-
-    // البحث عن المسابقات القادمة خلال 3 أيام
-    const upcomingCompetitions = competitions.filter(competition => {
-      const competitionDate = new Date(competition.date);
-      return competitionDate > now && competitionDate < threeDaysLater;
-    });
-
-    // البحث عن المسابقات اليوم
-    const todayCompetitions = competitions.filter(competition => {
-      const competitionDate = new Date(competition.date);
-      return competitionDate >= startOfDay && competitionDate <= endOfDay;
-    });
-
-    // إنشاء إشعارات للمسابقات القادمة
-    upcomingCompetitions.forEach(competition => {
-      // التحقق من وجود إشعار للمسابقة
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'competition_upcoming' && notification.competitionId === competition.id
-      );
-
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const competitionDate = new Date(competition.date);
-        const daysUntilCompetition = Math.round((competitionDate - now) / (1000 * 60 * 60 * 24));
-
-        const newNotification = {
-          id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-          type: 'competition_upcoming',
-          competitionId: competition.id,
-          title: 'مسابقة قادمة',
-          message: `لديك مسابقة قادمة بعنوان "${competition.title}" في ${new Date(competition.date).toLocaleDateString('ar-SA')} (بعد ${daysUntilCompetition} يوم)`,
-          date: new Date().toISOString(),
-          read: false,
-          important: true,
-        };
-
-        setNotifications(prev => [...prev, newNotification]);
-      }
-    });
-
-    // إنشاء إشعارات للمسابقات اليوم
-    todayCompetitions.forEach(competition => {
-      // التحقق من وجود إشعار للمسابقة اليومية
-      const notificationExists = notifications.some(notification =>
-        notification.type === 'competition_today' && notification.competitionId === competition.id
-      );
-
-      // إذا لم يكن هناك إشعار، قم بإنشاء واحد
-      if (!notificationExists) {
-        const competitionDate = new Date(competition.date);
-        const isPast = competitionDate < now;
-
-        const newNotification = {
-          id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-          type: 'competition_today',
-          competitionId: competition.id,
-          title: isPast ? 'مسابقة اليوم (انتهت)' : 'مسابقة اليوم',
-          message: `لديك مسابقة ${isPast ? 'انتهت' : 'اليوم'} بعنوان "${competition.title}" في الساعة ${new Date(competition.date).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}`,
-          date: new Date().toISOString(),
-          read: false,
-          important: true,
-        };
-
-        setNotifications(prev => [...prev, newNotification]);
-      }
-    });
-  }, [competitions, notifications]);
+    loadAndSyncNotifications();
+    return () => { active = false; };
+  }, []);
 
   // تصفية الإشعارات حسب الفلتر
   const filteredNotifications = filter === 'all'
@@ -315,26 +223,52 @@ const Notifications = () => {
   );
 
   // تعليم الإشعار كمقروء
-  const markAsRead = (id) => {
-    setNotifications(notifications.map(notification =>
-      notification.id === id ? { ...notification, read: true } : notification
-    ));
+  const markAsRead = async (id) => {
+    const target = notifications.find((n) => n.id === id);
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    if (target) {
+      try {
+        await saveNotification({ ...target, read: true });
+        window.dispatchEvent(new Event('notificationschange'));
+      } catch (error) {
+        console.error('Error marking notification as read:', error);
+      }
+    }
   };
 
   // تعليم جميع الإشعارات كمقروءة
-  const markAllAsRead = () => {
-    setNotifications(notifications.map(notification => ({ ...notification, read: true })));
+  const markAllAsRead = async () => {
+    const updated = notifications.map(n => ({ ...n, read: true }));
+    setNotifications(updated);
+    try {
+      await saveNotificationsBatch(updated);
+      window.dispatchEvent(new Event('notificationschange'));
+    } catch (error) {
+      console.error('Error marking all notifications as read:', error);
+    }
   };
 
   // حذف الإشعار
-  const deleteNotification = (id) => {
-    setNotifications(notifications.filter(notification => notification.id !== id));
+  const deleteNotification = async (id) => {
+    setNotifications(prev => prev.filter(n => n.id !== id));
+    try {
+      await deleteNotificationDoc(id);
+      window.dispatchEvent(new Event('notificationschange'));
+    } catch (error) {
+      console.error('Error deleting notification:', error);
+    }
   };
 
   // حذف جميع الإشعارات
-  const deleteAllNotifications = () => {
+  const deleteAllNotifications = async () => {
     if (window.confirm('هل أنت متأكد من حذف جميع الإشعارات؟')) {
       setNotifications([]);
+      try {
+        await clearAllNotifications();
+        window.dispatchEvent(new Event('notificationschange'));
+      } catch (error) {
+        console.error('Error clearing notifications:', error);
+      }
     }
   };
 
@@ -343,7 +277,6 @@ const Notifications = () => {
     setModalNotification(notification);
     setShowModal(true);
 
-    // تعليم الإشعار كمقروء
     if (!notification.read) {
       markAsRead(notification.id);
     }
@@ -421,7 +354,7 @@ const Notifications = () => {
                     <Card
                       className={`mb-3 ${!notification.read ? 'border-primary' : ''}`}
                       style={{
-                        backgroundColor: !notification.read ? 'rgba(13, 110, 253, 0.05)' : 'white',
+                        backgroundColor: !notification.read ? 'rgba(30, 123, 58, 0.08)' : undefined,
                         cursor: 'pointer'
                       }}
                       onClick={() => showNotificationDetails(notification)}
