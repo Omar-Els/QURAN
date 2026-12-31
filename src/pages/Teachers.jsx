@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSelector } from 'react-redux';
 import {
   Container,
   Row,
@@ -25,8 +26,10 @@ import {
   deleteUserProfile,
 } from '../services/firestoreService';
 import { createTeacherAccount } from '../services/authService';
+import AccessRequestsPanel from '../components/AccessRequestsPanel';
 
 const Teachers = () => {
+  const { user } = useSelector((state) => state.auth);
   const [teachers, setTeachers] = useState([]);
   const [students, setStudents] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -137,7 +140,7 @@ const Teachers = () => {
 
     setSubmitting(true);
     try {
-      await createTeacherAccount(formData);
+      await createTeacherAccount({ ...formData, approver: user });
       setShowAddModal(false);
       setFormData({
         name: '',
@@ -319,6 +322,14 @@ const Teachers = () => {
             </Card>
           </Col>
         </Row>
+
+        {/* Admin Access Control Panel for Teachers & Students */}
+        <AccessRequestsPanel
+          mode="admin"
+          currentUser={user}
+          teachers={teachers}
+          onChanged={loadData}
+        />
 
         {/* Teachers Table */}
         <Card className="shadow-sm border-0 mb-4">

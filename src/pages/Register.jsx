@@ -1,27 +1,27 @@
 import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap';
 
-import { registerStart, registerSuccess, registerFailure, clearAuthError } from '../features/auth/authSlice';
+import { registerFailure, clearAuthError } from '../features/auth/authSlice';
 import { registerWithFirebase } from '../services/authService';
 import { getTeachers } from '../services/firestoreService';
 import siteLogo from '../assets/logo.png';
 
 const ROLE_OPTIONS = [
-  { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'إدارة المركز والمحفظين' },
-  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'إدارة الطلاب والحلقات' },
-  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'متابعة الحفظ والجلسات' },
+  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'يُفعَّل من المدير أو المحفظ' },
+  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'يُفعَّل بموافقة المدير فقط' },
 ];
 
 const Register = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const { isLoading, error } = useSelector((state) => state.auth);
+  const { error } = useSelector((state) => state.auth);
 
   const [teachers, setTeachers] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedRequest, setSubmittedRequest] = useState(null);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -95,11 +95,12 @@ const Register = () => {
       return;
     }
 
-    dispatch(registerStart());
+    dispatch(clearAuthError());
+    setSubmitting(true);
 
     try {
       const selectedTeacher = teachers.find((tc) => tc.id === formData.teacherId);
-      const userData = await registerWithFirebase({
+      const created = await registerWithFirebase({
         name: formData.name,
         email: formData.email,
         password: formData.password,
@@ -110,8 +111,12 @@ const Register = () => {
         teacherName: selectedTeacher?.name || '',
       });
 
-      dispatch(registerSuccess(userData));
-      navigate('/dashboard', { replace: true });
+      setSubmittedRequest({
+        name: created.name,
+        email: created.email,
+        role: created.role,
+        teacherName: selectedTeacher?.name || '',
+      });
     } catch (err) {
       console.error('Registration error:', err);
       if (err?.message === 'EMAIL_IN_USE') {
@@ -119,6 +124,8 @@ const Register = () => {
       } else {
         dispatch(registerFailure('فشل التسجيل. يرجى المحاولة مرة أخرى.'));
       }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -138,6 +145,46 @@ const Register = () => {
             </p>
           </div>
           <Card.Body>
+            {submittedRequest ? (
+              <div className="text-center py-4">
+                <div
+                  className="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                  style={{
+                    width: '74px',
+                    height: '74px',
+                    backgroundColor: 'rgba(198, 161, 71, 0.18)',
+                    border: '2px solid #C6A147',
+                  }}
+                >
+                  <i className="bi bi-hourglass-split fs-1" style={{ color: '#194825' }}></i>
+                </div>
+                <h4 className="fw-bold mb-2">تم إرسال طلب التسجيل بنجاح!</h4>
+                <p className="text-muted mb-3">
+                  مرحباً <strong>{submittedRequest.name}</strong> ({submittedRequest.email}).
+                </p>
+                <Alert variant="warning" className="text-start mx-auto" style={{ maxWidth: '520px' }}>
+                  <i className="bi bi-shield-lock me-2"></i>
+                  {submittedRequest.role === 'teacher' ? (
+                    <>
+                      طلبك مسجّل بصفة <strong>محفظ</strong> وهو الآن <strong>بانتظار موافقة مدير النظام</strong> لمنحك صلاحية الدخول.
+                    </>
+                  ) : (
+                    <>
+                      طلبك مسجّل بصفة <strong>طالب</strong>
+                      {submittedRequest.teacherName ? ` (المحفظ المطلوب: ${submittedRequest.teacherName})` : ''} وهو الآن{' '}
+                      <strong>بانتظار التفعيل من المدير أو المحفظ المسؤول</strong> لمنحك صلاحية الدخول.
+                    </>
+                  )}
+                </Alert>
+                <div className="mt-4 d-flex justify-content-center gap-2 flex-wrap">
+                  <Button as={Link} to="/login" variant="primary" size="lg">
+                    <i className="bi bi-box-arrow-in-right me-2"></i>
+                    الانتقال لتسجيل الدخول
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
                 {error && (
                   <Alert variant="danger" className="d-flex align-items-center">
                     <i className="bi bi-exclamation-triangle-fill me-2"></i>
@@ -145,14 +192,19 @@ const Register = () => {
                   </Alert>
                 )}
 
+                <Alert variant="info" className="small mb-4">
+                  <i className="bi bi-info-circle me-2"></i>
+                  التسجيل الافتراضي يكون بصفة <strong>طالب</strong> ويتم تفعيله من خلال <strong>المدير أو المحفظ</strong>، بينما طلب التسجيل كـ <strong>محفظ</strong> يُفعَّل من <strong>مدير النظام فقط</strong>.
+                </Alert>
+
                 <Form onSubmit={handleSubmit}>
                   <div className="mb-4">
-                    <Form.Label className="fw-bold mb-2">اختر نوع الحساب (الوضع)</Form.Label>
+                    <Form.Label className="fw-bold mb-2">اختر نوع الحساب المطلوب</Form.Label>
                     <Row className="g-2">
                       {ROLE_OPTIONS.map((opt) => {
                         const active = formData.role === opt.id;
                         return (
-                          <Col xs={4} key={opt.id}>
+                          <Col xs={6} key={opt.id}>
                             <button
                               type="button"
                               onClick={() => setFormData({ ...formData, role: opt.id })}
@@ -162,7 +214,7 @@ const Register = () => {
                             >
                               <i className={`bi ${opt.icon} fs-4 mb-1`}></i>
                               <span className="fw-bold">{opt.label}</span>
-                              <small style={{ fontSize: '0.7rem', opacity: active ? 0.95 : 0.75 }}>
+                              <small style={{ fontSize: '0.75rem', opacity: active ? 0.95 : 0.78 }}>
                                 {opt.desc}
                               </small>
                             </button>
@@ -346,16 +398,16 @@ const Register = () => {
                     type="submit"
                     className="w-100 mb-4 py-3 mt-4"
                     size="lg"
-                    disabled={isLoading}
+                    disabled={submitting}
                   >
-                    {isLoading ? (
+                    {submitting ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
                         {t('common.loading')}
                       </>
                     ) : (
                       <>
-                        {t('auth.register')}
+                        {formData.role === 'teacher' ? 'إرسال طلب التسجيل كمحفظ' : 'إرسال طلب التسجيل كطالب'}
                       </>
                     )}
                   </Button>
@@ -367,10 +419,12 @@ const Register = () => {
                     </p>
                   </div>
                 </Form>
-              </Card.Body>
-            </Card>
-          </div>
-        </Container>
+              </>
+            )}
+          </Card.Body>
+        </Card>
+      </div>
+    </Container>
   );
 };
 

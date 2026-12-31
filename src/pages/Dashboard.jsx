@@ -35,6 +35,7 @@ import {
   getStudentDetails,
 } from '../services/firestoreService';
 import { getEffectiveRole, setViewMode } from '../features/auth/authSlice';
+import AccessRequestsPanel from '../components/AccessRequestsPanel';
 
 const ROLE_META = {
   admin: { title: 'لوحة تحكم المدير', badge: 'مدير النظام', variant: 'danger', icon: 'bi-shield-lock-fill' },
@@ -51,6 +52,7 @@ const Dashboard = () => {
   const isRealAdmin = user?.role === 'admin';
 
   const [loading, setLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [teachers, setTeachers] = useState([]);
   const [students, setStudents] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -60,6 +62,8 @@ const Dashboard = () => {
   const [studentExtraDetails, setStudentExtraDetails] = useState(null);
   const [selectedTeacherFilter, setSelectedTeacherFilter] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
+
+  const handleDataRefresh = () => setRefreshTick((n) => n + 1);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -116,7 +120,7 @@ const Dashboard = () => {
     return () => {
       active = false;
     };
-  }, [user, effectiveRole, isRealAdmin]);
+  }, [user, effectiveRole, isRealAdmin, refreshTick]);
 
   // Scoped datasets depending on role (admin sees all; teacher sees own students or preview fallback)
   const scopedData = useMemo(() => {
@@ -792,9 +796,18 @@ const Dashboard = () => {
               </Col>
             </Row>
 
-            {/* ADMIN-ONLY: Teachers Performance Overview + Complete Students Directory */}
+            {/* ADMIN-ONLY: Access Grants + Teachers Performance Overview + Complete Students Directory */}
             {effectiveRole === 'admin' && (
               <>
+                <FadeInUp delay={0.28}>
+                  <AccessRequestsPanel
+                    mode="admin"
+                    currentUser={user}
+                    teachers={teachers}
+                    onChanged={handleDataRefresh}
+                  />
+                </FadeInUp>
+
                 <FadeInUp delay={0.3}>
                   <Card className="dashboard-card shadow mb-4 border-0">
                     <Card.Header className="bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
@@ -957,10 +970,20 @@ const Dashboard = () => {
               </>
             )}
 
-            {/* TEACHER-ONLY: My Students Quick Table */}
+            {/* TEACHER-ONLY: Student Access Grants + My Students Quick Table */}
             {effectiveRole === 'teacher' && (
-              <FadeInUp delay={0.3}>
-                <Card className="dashboard-card shadow mb-4 border-0">
+              <>
+                <FadeInUp delay={0.28}>
+                  <AccessRequestsPanel
+                    mode="teacher"
+                    currentUser={user}
+                    teachers={teachers}
+                    onChanged={handleDataRefresh}
+                  />
+                </FadeInUp>
+
+                <FadeInUp delay={0.3}>
+                  <Card className="dashboard-card shadow mb-4 border-0">
                   <Card.Header className="bg-body-tertiary d-flex justify-content-between align-items-center py-3">
                     <GradientText element="h5" className="mb-0">
                       <i className="bi bi-people-fill me-2"></i>
@@ -1021,6 +1044,7 @@ const Dashboard = () => {
                   </Card.Body>
                 </Card>
               </FadeInUp>
+              </>
             )}
 
             {/* Quick Links */}
