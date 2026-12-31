@@ -11,7 +11,10 @@ import {
   getUserByEmail,
   getUserProfile,
   saveUserProfile,
+  saveStudent,
 } from './firestoreService';
+
+const normalizeRole = (role) => (role === 'user' ? 'student' : role || 'student');
 
 const hashPassword = async (plain) => {
   const data = new TextEncoder().encode(String(plain));
@@ -27,7 +30,7 @@ const isAuthDisabledError = (error) =>
 
 const stripSensitive = (user) => {
   if (!user) return null;
-  const copy = { ...user };
+  const copy = { ...user, role: normalizeRole(user.role) };
   delete copy.password;
   delete copy.passwordHash;
   return copy;
@@ -59,7 +62,7 @@ const ensureDefaultAdmin = async () => {
   });
 };
 
-export const loginWithFirebase = async (email, password) => {
+export const loginWithFirebase = async (email, password, expectedRole = null) => {
   const normalizedEmail = email.trim().toLowerCase();
   const now = new Date().toISOString();
 
@@ -75,8 +78,13 @@ export const loginWithFirebase = async (email, password) => {
     if (!matches) {
       throw new Error('INVALID_CREDENTIALS');
     }
+    const normalizedUserRole = normalizeRole(firestoreUser.role);
+    if (expectedRole && normalizedUserRole !== expectedRole && normalizedUserRole !== 'admin') {
+      throw new Error(`ROLE_MISMATCH:${normalizedUserRole}`);
+    }
     const updated = {
       ...firestoreUser,
+      role: normalizedUserRole,
       createdAt: firestoreUser.createdAt || now,
       lastLogin: now,
     };
@@ -88,13 +96,16 @@ export const loginWithFirebase = async (email, password) => {
   try {
     const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password);
     const existing = await getUserProfile(cred.user.uid);
+    const resolvedRole = normalizeRole(
+      existing?.role || (normalizedEmail === 'admin@example.com' ? 'admin' : 'student')
+    );
     const profile = existing
-      ? { ...existing, createdAt: existing.createdAt || now, lastLogin: now }
+      ? { ...existing, role: resolvedRole, createdAt: existing.createdAt || now, lastLogin: now }
       : {
           id: cred.user.uid,
           name: cred.user.displayName || normalizedEmail.split('@')[0],
           email: normalizedEmail,
-          role: normalizedEmail === 'admin@example.com' ? 'admin' : 'user',
+          role: resolvedRole,
           authProvider: 'firebase_auth',
           createdAt: now,
           updatedAt: now,
@@ -107,8 +118,19 @@ export const loginWithFirebase = async (email, password) => {
   }
 };
 
-export const registerWithFirebase = async ({ name, email, password, role, phone, age }) => {
+export const registerWithFirebase = async ({
+  name,
+  email,
+  password,
+  role,
+  phone,
+  age,
+  teacherId = '',
+  teacherName = '',
+  position = '',
+}) => {
   const normalizedEmail = email.trim().toLowerCase();
+  const normalizedRole = normalizeRole(role || 'student');
   const now = new Date().toISOString();
 
   const existing = await getUserByEmail(normalizedEmail);
@@ -116,18 +138,26 @@ export const registerWithFirebase = async ({ name, email, password, role, phone,
     throw new Error('EMAIL_IN_USE');
   }
 
-  const uid = `user-${Date.now()}`;
+  const uid = `${normalizedRole}-${Date.now()}`;
   const passwordHash = await hashPassword(password);
   const newUser = {
     id: uid,
     name: name.trim(),
     email: normalizedEmail,
     passwordHash,
-    role: role || 'user',
+    role: normalizedRole,
     phone: phone || '',
     age: age ? parseInt(age, 10) : '',
     bio: '',
-    position: '',
+    position:
+      position ||
+      (normalizedRole === 'admin'
+        ? 'مدير النظام'
+        : normalizedRole === 'teacher'
+          ? 'محفظ قرآن كريم'
+          : 'طالب تحفيظ'),
+    teacherId: normalizedRole === 'student' ? teacherId : '',
+    teacherName: normalizedRole === 'student' ? teacherName : '',
     profileImage: null,
     createdAt: now,
     updatedAt: now,
@@ -135,7 +165,62 @@ export const registerWithFirebase = async ({ name, email, password, role, phone,
   };
 
   await saveUserProfile(uid, newUser);
+
+  // If registering as a student, automatically create a linked student record in Firestore
+  if (normalizedRole === 'student') {
+    await saveStudent({
+      id: `st-${Date.now()}`,
+      userId: uid,
+      name: name.trim(),
+      email: normalizedEmail,
+      phone: phone || '',
+      age: age ? parseInt(age, 10) : '',
+      level: 'مبتدئ',
+      memorizedParts: 0,
+      progress: 0,
+      teacherId: teacherId || '',
+      teacherName: teacherName || '',
+      lastSession: '-',
+      nextSession: '-',
+      joinDate: now.split('T')[0],
+      profileImage: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
   return stripSensitive(newUser);
+};
+
+export const createTeacherAccount = async ({ name, email, password, phone = '', position = 'محفظ قرآن كريم', bio = '' }) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await getUserByEmail(normalizedEmail);
+  if (existing) {
+    throw new Error('EMAIL_IN_USE');
+  }
+
+  const now = new Date().toISOString();
+  const uid = `teacher-${Date.now()}`;
+  const passwordHash = await hashPassword(password || '123456');
+
+  const newTeacher = {
+    id: uid,
+    name: name.trim(),
+    email: normalizedEmail,
+    passwordHash,
+    role: 'teacher',
+    phone,
+    age: '',
+    bio,
+    position: position || 'محفظ قرآن كريم',
+    profileImage: null,
+    createdAt: now,
+    updatedAt: now,
+    lastLogin: null,
+  };
+
+  await saveUserProfile(uid, newTeacher);
+  return stripSensitive(newTeacher);
 };
 
 export const changeUserPassword = async (uid, currentPassword, newPassword) => {

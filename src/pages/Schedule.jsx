@@ -1,33 +1,44 @@
 import { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
   getStudents,
+  getTeachers,
   getSessions,
   saveSession,
   deleteSession,
   saveStudent,
 } from '../services/firestoreService';
+import { getEffectiveRole } from '../features/auth/authSlice';
 
 const Schedule = () => {
   const { t } = useTranslation();
+  const authState = useSelector((state) => state.auth);
+  const { user } = authState;
+  const effectiveRole = getEffectiveRole(authState);
+  const isRealAdmin = user?.role === 'admin';
 
   const [students, setStudents] = useState([]);
+  const [teachers, setTeachers] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [teacherFilter, setTeacherFilter] = useState('all');
 
-  // تحميل الطلاب والجلسات من Cloud Firestore
+  // تحميل الطلاب والمحفظين والجلسات من Cloud Firestore
   useEffect(() => {
     let active = true;
     const loadData = async () => {
       try {
-        const [studentsData, sessionsData] = await Promise.all([
+        const [studentsData, teachersData, sessionsData] = await Promise.all([
           getStudents(),
+          getTeachers(),
           getSessions(),
         ]);
         if (!active) return;
 
         setStudents(studentsData);
+        setTeachers(teachersData);
 
         const now = new Date();
         const normalized = [];
@@ -157,6 +168,8 @@ const Schedule = () => {
 
     const sessionDateTime = new Date(`${formData.date}T${formData.time}`);
     const studentSummary = { id: selectedStudent.id, name: selectedStudent.name };
+    const teacherId = selectedStudent.teacherId || (effectiveRole === 'teacher' ? user?.id || '' : '');
+    const teacherName = selectedStudent.teacherName || (effectiveRole === 'teacher' ? user?.name || '' : '');
 
     try {
       if (modalMode === 'add') {
@@ -167,6 +180,8 @@ const Schedule = () => {
           id: String(baseId),
           studentId: selectedStudent.id,
           student: selectedStudent,
+          teacherId,
+          teacherName,
           date: sessionDateTime.toISOString(),
           duration: parseInt(formData.duration, 10),
           status: formData.status,
@@ -183,6 +198,8 @@ const Schedule = () => {
               id: `${baseId}_${i}`,
               studentId: selectedStudent.id,
               student: selectedStudent,
+              teacherId,
+              teacherName,
               date: nextSessionDate.toISOString(),
               duration: parseInt(formData.duration, 10),
               status: 'upcoming',
@@ -205,6 +222,8 @@ const Schedule = () => {
           ...selectedSession,
           studentId: selectedStudent.id,
           student: selectedStudent,
+          teacherId: teacherId || selectedSession.teacherId || '',
+          teacherName: teacherName || selectedSession.teacherName || '',
           date: sessionDateTime.toISOString(),
           duration: parseInt(formData.duration, 10),
           status: formData.status,
@@ -238,9 +257,35 @@ const Schedule = () => {
     }
   };
 
-  const filteredSessions = filter === 'all'
-    ? sessions
-    : sessions.filter(session => session.status === filter);
+  const isTeacherPreviewFallback =
+    effectiveRole === 'teacher' &&
+    isRealAdmin &&
+    !students.some((s) => String(s.teacherId) === String(user?.id));
+
+  const selectableStudents =
+    effectiveRole === 'teacher' && !isTeacherPreviewFallback
+      ? students.filter((s) => String(s.teacherId) === String(user?.id))
+      : students;
+
+  const selectableStudentIds = new Set(selectableStudents.map((s) => String(s.id)));
+
+  const roleScopedSessions =
+    effectiveRole === 'teacher' && !isTeacherPreviewFallback
+      ? sessions.filter(
+          (sess) =>
+            String(sess.teacherId) === String(user?.id) ||
+            selectableStudentIds.has(String(sess.studentId || sess.student?.id))
+        )
+      : sessions;
+
+  const filteredSessions = roleScopedSessions.filter((session) => {
+    if (filter !== 'all' && session.status !== filter) return false;
+    if (effectiveRole === 'admin' && teacherFilter !== 'all') {
+      const sessTeacherId = session.teacherId || session.student?.teacherId || '';
+      return String(sessTeacherId) === String(teacherFilter);
+    }
+    return true;
+  });
 
   // دوال للتنقل بين الأسابيع
   const goToPreviousWeek = () => {
@@ -310,18 +355,40 @@ const Schedule = () => {
         <Card className="mb-4">
           <Card.Body>
             <Form>
-              <Form.Group>
-                <Form.Label>{t('common.filter')}</Form.Label>
-                <Form.Select
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                >
-                  <option value="all">{t('common.all')}</option>
-                  <option value="upcoming">{t('schedule.upcoming')}</option>
-                  <option value="completed">{t('schedule.completed')}</option>
-                  <option value="cancelled">{t('schedule.cancelled')}</option>
-                </Form.Select>
-              </Form.Group>
+              <Row className="g-3">
+                <Col md={effectiveRole === 'admin' ? 6 : 12}>
+                  <Form.Group>
+                    <Form.Label>{t('common.filter')}</Form.Label>
+                    <Form.Select
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="all">{t('common.all')}</option>
+                      <option value="upcoming">{t('schedule.upcoming')}</option>
+                      <option value="completed">{t('schedule.completed')}</option>
+                      <option value="cancelled">{t('schedule.cancelled')}</option>
+                    </Form.Select>
+                  </Form.Group>
+                </Col>
+                {effectiveRole === 'admin' && (
+                  <Col md={6}>
+                    <Form.Group>
+                      <Form.Label>تصفية حسب المحفظ</Form.Label>
+                      <Form.Select
+                        value={teacherFilter}
+                        onChange={(e) => setTeacherFilter(e.target.value)}
+                      >
+                        <option value="all">جميع المحفظين</option>
+                        {teachers.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.name}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    </Form.Group>
+                  </Col>
+                )}
+              </Row>
             </Form>
           </Card.Body>
         </Card>
@@ -572,7 +639,7 @@ const Schedule = () => {
                   required
                 >
                   <option value="">{t('common.select')}</option>
-                  {students.map(student => (
+                  {selectableStudents.map(student => (
                     <option key={student.id} value={student.id}>
                       {student.name}
                     </option>

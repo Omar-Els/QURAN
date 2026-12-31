@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
@@ -6,6 +6,13 @@ import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap'
 
 import { registerStart, registerSuccess, registerFailure } from '../features/auth/authSlice';
 import { registerWithFirebase } from '../services/authService';
+import { getTeachers } from '../services/firestoreService';
+
+const ROLE_OPTIONS = [
+  { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'إدارة المركز والمحفظين' },
+  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'إدارة الطلاب والحلقات' },
+  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'متابعة الحفظ والجلسات' },
+];
 
 const Register = () => {
   const { t } = useTranslation();
@@ -13,17 +20,29 @@ const Register = () => {
   const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.auth);
 
+  const [teachers, setTeachers] = useState([]);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     password: '',
     confirmPassword: '',
-    role: 'user', // Default role is user
+    role: 'student',
     phone: '',
     age: '',
+    teacherId: '',
   });
 
   const [formErrors, setFormErrors] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    getTeachers()
+      .then((list) => {
+        if (active) setTeachers(list);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -32,7 +51,6 @@ const Register = () => {
       [name]: value,
     });
 
-    // Clear error when field is edited
     if (formErrors[name]) {
       setFormErrors({
         ...formErrors,
@@ -78,6 +96,7 @@ const Register = () => {
     dispatch(registerStart());
 
     try {
+      const selectedTeacher = teachers.find((tc) => tc.id === formData.teacherId);
       const userData = await registerWithFirebase({
         name: formData.name,
         email: formData.email,
@@ -85,6 +104,8 @@ const Register = () => {
         role: formData.role,
         phone: formData.phone,
         age: formData.age,
+        teacherId: selectedTeacher?.id || '',
+        teacherName: selectedTeacher?.name || '',
       });
 
       dispatch(registerSuccess(userData));
@@ -123,6 +144,32 @@ const Register = () => {
                 )}
 
                 <Form onSubmit={handleSubmit}>
+                  <div className="mb-4">
+                    <Form.Label className="fw-bold mb-2">اختر نوع الحساب (الوضع)</Form.Label>
+                    <Row className="g-2">
+                      {ROLE_OPTIONS.map((opt) => {
+                        const active = formData.role === opt.id;
+                        return (
+                          <Col xs={4} key={opt.id}>
+                            <button
+                              type="button"
+                              onClick={() => setFormData({ ...formData, role: opt.id })}
+                              className={`btn w-100 py-2 px-2 d-flex flex-column align-items-center ${
+                                active ? 'btn-success text-white shadow-sm' : 'btn-outline-success'
+                              }`}
+                            >
+                              <i className={`bi ${opt.icon} fs-4 mb-1`}></i>
+                              <span className="fw-bold">{opt.label}</span>
+                              <small style={{ fontSize: '0.7rem', opacity: active ? 0.95 : 0.75 }}>
+                                {opt.desc}
+                              </small>
+                            </button>
+                          </Col>
+                        );
+                      })}
+                    </Row>
+                  </div>
+
                   <Row>
                     <Col md={6}>
                       <Form.Group className="mb-4" controlId="name">
@@ -222,21 +269,20 @@ const Register = () => {
 
                   <Row>
                     <Col md={6}>
-                      <Form.Group className="mb-4" controlId="role">
-                        <Form.Label>{t('auth.role')}</Form.Label>
+                      <Form.Group className="mb-4" controlId="phone">
+                        <Form.Label>رقم الهاتف</Form.Label>
                         <div className="input-group">
                           <span className="input-group-text">
-                            <i className="bi bi-person-badge"></i>
+                            <i className="bi bi-telephone"></i>
                           </span>
-                          <Form.Select
-                            name="role"
-                            value={formData.role}
+                          <Form.Control
+                            type="text"
+                            name="phone"
+                            value={formData.phone}
                             onChange={handleChange}
                             className="py-2"
-                          >
-                            <option value="admin">{t('auth.admin')}</option>
-                            <option value="user">{t('auth.user')}</option>
-                          </Form.Select>
+                            placeholder="أدخل رقم الهاتف"
+                          />
                         </div>
                       </Form.Group>
                     </Col>
@@ -261,26 +307,33 @@ const Register = () => {
                     </Col>
                   </Row>
 
-                  <Row>
-                    <Col md={6}>
-                      <Form.Group className="mb-4" controlId="phone">
-                        <Form.Label>رقم الهاتف</Form.Label>
-                        <div className="input-group">
-                          <span className="input-group-text">
-                            <i className="bi bi-telephone"></i>
-                          </span>
-                          <Form.Control
-                            type="text"
-                            name="phone"
-                            value={formData.phone}
-                            onChange={handleChange}
-                            className="py-2"
-                            placeholder="أدخل رقم الهاتف"
-                          />
-                        </div>
-                      </Form.Group>
-                    </Col>
-                  </Row>
+                  {formData.role === 'student' && teachers.length > 0 && (
+                    <Row>
+                      <Col md={12}>
+                        <Form.Group className="mb-4" controlId="teacherId">
+                          <Form.Label>المحفظ المسؤول (اختياري)</Form.Label>
+                          <div className="input-group">
+                            <span className="input-group-text">
+                              <i className="bi bi-person-workspace"></i>
+                            </span>
+                            <Form.Select
+                              name="teacherId"
+                              value={formData.teacherId}
+                              onChange={handleChange}
+                              className="py-2"
+                            >
+                              <option value="">اختر المحفظ (يمكن للمدير تحديده لاحقاً)</option>
+                              {teachers.map((teacher) => (
+                                <option key={teacher.id} value={teacher.id}>
+                                  {teacher.name}
+                                </option>
+                              ))}
+                            </Form.Select>
+                          </div>
+                        </Form.Group>
+                      </Col>
+                    </Row>
+                  )}
 
                   <Button
                     variant="primary"

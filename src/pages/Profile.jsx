@@ -251,8 +251,15 @@ const Profile = () => {
                   )}
                 </div>
 
-                <Badge bg="primary" className="me-2 mb-3">
-                  {userData.role === 'admin' ? 'مدير النظام' : 'مستخدم'}
+                <Badge
+                  bg={userData.role === 'admin' ? 'danger' : userData.role === 'teacher' ? 'success' : 'primary'}
+                  className="me-2 mb-3"
+                >
+                  {userData.role === 'admin'
+                    ? 'مدير النظام'
+                    : userData.role === 'teacher'
+                      ? 'محفظ قرآن كريم'
+                      : 'طالب تحفيظ'}
                 </Badge>
 
                 {userData.age && (
@@ -281,6 +288,12 @@ const Profile = () => {
                   <ListGroup.Item>
                     <i className="bi bi-telephone me-2 text-primary"></i>
                     {userData.phone}
+                  </ListGroup.Item>
+                )}
+                {userData.role === 'student' && userData.teacherName && (
+                  <ListGroup.Item>
+                    <i className="bi bi-person-badge me-2 text-success"></i>
+                    المحفظ المسؤول: {userData.teacherName}
                   </ListGroup.Item>
                 )}
               </ListGroup>
