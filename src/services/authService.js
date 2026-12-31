@@ -12,6 +12,8 @@ import {
   getUserProfile,
   saveUserProfile,
   saveStudent,
+  getStudentByUser,
+  saveNotification,
 } from './firestoreService';
 
 const normalizeRole = (role) => (role === 'user' ? 'student' : role || 'student');
@@ -30,7 +32,11 @@ const isAuthDisabledError = (error) =>
 
 const stripSensitive = (user) => {
   if (!user) return null;
-  const copy = { ...user, role: normalizeRole(user.role) };
+  const copy = {
+    ...user,
+    role: normalizeRole(user.role),
+    accessStatus: user.accessStatus || 'approved',
+  };
   delete copy.password;
   delete copy.passwordHash;
   return copy;
@@ -51,6 +57,7 @@ const ensureDefaultAdmin = async () => {
     email: 'admin@example.com',
     passwordHash,
     role: 'admin',
+    accessStatus: 'approved',
     phone: '',
     age: '',
     bio: '',
@@ -69,7 +76,7 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
   await ensureDefaultAdmin();
   const firestoreUser = await getUserByEmail(normalizedEmail);
 
-  // 1. If user record exists in Firestore with a stored password hash, verify directly (no 400 console noise)
+  // 1. If user record exists in Firestore with a stored password hash, verify directly
   if (firestoreUser && (firestoreUser.passwordHash || firestoreUser.password)) {
     const incomingHash = await hashPassword(password);
     const matches =
@@ -78,13 +85,27 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
     if (!matches) {
       throw new Error('INVALID_CREDENTIALS');
     }
+
     const normalizedUserRole = normalizeRole(firestoreUser.role);
+    const accessStatus = firestoreUser.accessStatus || 'approved';
+
+    if (normalizedUserRole !== 'admin') {
+      if (accessStatus === 'pending') {
+        throw new Error(`ACCESS_PENDING:${normalizedUserRole}`);
+      }
+      if (accessStatus === 'rejected' || accessStatus === 'suspended') {
+        throw new Error('ACCESS_REVOKED');
+      }
+    }
+
     if (expectedRole && normalizedUserRole !== expectedRole && normalizedUserRole !== 'admin') {
       throw new Error(`ROLE_MISMATCH:${normalizedUserRole}`);
     }
+
     const updated = {
       ...firestoreUser,
       role: normalizedUserRole,
+      accessStatus,
       createdAt: firestoreUser.createdAt || now,
       lastLogin: now,
     };
@@ -100,16 +121,24 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
       const resolvedRole = normalizeRole(
         existing?.role || (normalizedEmail === 'admin@example.com' ? 'admin' : 'student')
       );
+      const accessStatus = existing?.accessStatus || 'approved';
+      if (resolvedRole !== 'admin' && accessStatus === 'pending') {
+        throw new Error(`ACCESS_PENDING:${resolvedRole}`);
+      }
+      if (resolvedRole !== 'admin' && (accessStatus === 'rejected' || accessStatus === 'suspended')) {
+        throw new Error('ACCESS_REVOKED');
+      }
       if (expectedRole && resolvedRole !== expectedRole && resolvedRole !== 'admin') {
         throw new Error(`ROLE_MISMATCH:${resolvedRole}`);
       }
       const profile = existing
-        ? { ...existing, role: resolvedRole, createdAt: existing.createdAt || now, lastLogin: now }
+        ? { ...existing, role: resolvedRole, accessStatus, createdAt: existing.createdAt || now, lastLogin: now }
         : {
             id: cred.user.uid,
             name: cred.user.displayName || normalizedEmail.split('@')[0],
             email: normalizedEmail,
             role: resolvedRole,
+            accessStatus: 'approved',
             authProvider: 'firebase_auth',
             createdAt: now,
             updatedAt: now,
@@ -118,7 +147,11 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
       await saveUserProfile(cred.user.uid, profile);
       return stripSensitive(profile);
     } catch (err) {
-      if (err?.message?.startsWith('ROLE_MISMATCH:')) {
+      if (
+        err?.message?.startsWith('ROLE_MISMATCH:') ||
+        err?.message?.startsWith('ACCESS_PENDING:') ||
+        err?.message === 'ACCESS_REVOKED'
+      ) {
         throw err;
       }
       throw new Error('INVALID_CREDENTIALS');
@@ -128,19 +161,25 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
   throw new Error('INVALID_CREDENTIALS');
 };
 
+/**
+ * Public self-registration: only 'student' (default) or 'teacher' (request).
+ * Accounts start in 'pending' status until granted access:
+ * - Admin grants access to both Teachers and Students.
+ * - Teacher grants access to Students.
+ */
 export const registerWithFirebase = async ({
   name,
   email,
   password,
-  role,
-  phone,
-  age,
+  role = 'student',
+  phone = '',
+  age = '',
   teacherId = '',
   teacherName = '',
   position = '',
 }) => {
   const normalizedEmail = email.trim().toLowerCase();
-  const normalizedRole = normalizeRole(role || 'student');
+  const safeRole = role === 'teacher' ? 'teacher' : 'student';
   const now = new Date().toISOString();
 
   const existing = await getUserByEmail(normalizedEmail);
@@ -148,61 +187,64 @@ export const registerWithFirebase = async ({
     throw new Error('EMAIL_IN_USE');
   }
 
-  const uid = `${normalizedRole}-${Date.now()}`;
+  const uid = `${safeRole}-${Date.now()}`;
   const passwordHash = await hashPassword(password);
   const newUser = {
     id: uid,
     name: name.trim(),
     email: normalizedEmail,
     passwordHash,
-    role: normalizedRole,
+    role: safeRole,
+    requestedRole: safeRole,
+    accessStatus: 'pending',
+    approvedBy: '',
+    approvedByName: '',
+    approvedAt: null,
     phone: phone || '',
     age: age ? parseInt(age, 10) : '',
     bio: '',
     position:
-      position ||
-      (normalizedRole === 'admin'
-        ? 'مدير النظام'
-        : normalizedRole === 'teacher'
-          ? 'محفظ قرآن كريم'
-          : 'طالب تحفيظ'),
-    teacherId: normalizedRole === 'student' ? teacherId : '',
-    teacherName: normalizedRole === 'student' ? teacherName : '',
+      position || (safeRole === 'teacher' ? 'محفظ قرآن كريم' : 'طالب تحفيظ'),
+    teacherId: safeRole === 'student' ? teacherId : '',
+    teacherName: safeRole === 'student' ? teacherName : '',
     profileImage: null,
     createdAt: now,
     updatedAt: now,
-    lastLogin: now,
+    lastLogin: null,
   };
 
   await saveUserProfile(uid, newUser);
 
-  // If registering as a student, automatically create a linked student record in Firestore
-  if (normalizedRole === 'student') {
-    await saveStudent({
-      id: `st-${Date.now()}`,
-      userId: uid,
-      name: name.trim(),
-      email: normalizedEmail,
-      phone: phone || '',
-      age: age ? parseInt(age, 10) : '',
-      level: 'مبتدئ',
-      memorizedParts: 0,
-      progress: 0,
-      teacherId: teacherId || '',
-      teacherName: teacherName || '',
-      lastSession: '-',
-      nextSession: '-',
-      joinDate: now.split('T')[0],
-      profileImage: null,
-      createdAt: now,
-      updatedAt: now,
+  // Notify Admin / Teacher about the pending access request
+  try {
+    await saveNotification({
+      id: `req-${Date.now()}`,
+      title: safeRole === 'teacher' ? 'طلب صلاحية محفظ جديد' : 'طلب صلاحية طالب جديد',
+      message:
+        safeRole === 'teacher'
+          ? `تقدّم ${name.trim()} بطلب تسجيل كمحفظ وبانتظار موافقة المدير.`
+          : `تقدّم ${name.trim()} بطلب تسجيل كطالب${teacherName ? ` (المحفظ المطلوب: ${teacherName})` : ''} وبانتظار تفعيل الحساب.`,
+      type: 'access_request',
+      targetUserId: uid,
+      read: false,
+      date: now,
     });
+  } catch {
+    // Non-blocking notification failure
   }
 
-  return stripSensitive(newUser);
+  return { ...stripSensitive(newUser), requiresApproval: true };
 };
 
-export const createTeacherAccount = async ({ name, email, password, phone = '', position = 'محفظ قرآن كريم', bio = '' }) => {
+export const createTeacherAccount = async ({
+  name,
+  email,
+  password,
+  phone = '',
+  position = 'محفظ قرآن كريم',
+  bio = '',
+  approver = null,
+}) => {
   const normalizedEmail = email.trim().toLowerCase();
   const existing = await getUserByEmail(normalizedEmail);
   if (existing) {
@@ -219,6 +261,11 @@ export const createTeacherAccount = async ({ name, email, password, phone = '', 
     email: normalizedEmail,
     passwordHash,
     role: 'teacher',
+    requestedRole: 'teacher',
+    accessStatus: 'approved',
+    approvedBy: approver?.id || 'admin',
+    approvedByName: approver?.name || 'مدير النظام',
+    approvedAt: now,
     phone,
     age: '',
     bio,
@@ -231,6 +278,219 @@ export const createTeacherAccount = async ({ name, email, password, phone = '', 
 
   await saveUserProfile(uid, newTeacher);
   return stripSensitive(newTeacher);
+};
+
+export const createStudentAccount = async ({
+  name,
+  email,
+  password,
+  phone = '',
+  age = '',
+  level = 'مبتدئ',
+  memorizedParts = 0,
+  teacherId = '',
+  teacherName = '',
+  profileImage = null,
+  approver = null,
+}) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await getUserByEmail(normalizedEmail);
+  if (existing) {
+    throw new Error('EMAIL_IN_USE');
+  }
+
+  const now = new Date().toISOString();
+  const uid = `student-${Date.now()}`;
+  const passwordHash = await hashPassword(password);
+  const parts = Math.min(30, Math.max(0, parseInt(memorizedParts, 10) || 0));
+
+  const newUser = {
+    id: uid,
+    name: name.trim(),
+    email: normalizedEmail,
+    passwordHash,
+    role: 'student',
+    requestedRole: 'student',
+    accessStatus: 'approved',
+    approvedBy: approver?.id || '',
+    approvedByName: approver?.name || '',
+    approvedAt: now,
+    phone: phone || '',
+    age: age ? parseInt(age, 10) : '',
+    bio: '',
+    position: 'طالب تحفيظ',
+    teacherId: teacherId || '',
+    teacherName: teacherName || '',
+    profileImage: profileImage || null,
+    createdAt: now,
+    updatedAt: now,
+    lastLogin: null,
+  };
+
+  const newStudent = {
+    id: `st-${Date.now()}`,
+    userId: uid,
+    name: name.trim(),
+    email: normalizedEmail,
+    phone: phone || '',
+    age: age ? parseInt(age, 10) : '',
+    level: level || 'مبتدئ',
+    memorizedParts: parts,
+    progress: Math.round((parts / 30) * 100),
+    teacherId: teacherId || '',
+    teacherName: teacherName || '',
+    lastSession: '-',
+    nextSession: '-',
+    joinDate: now.split('T')[0],
+    profileImage: profileImage || null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await saveUserProfile(uid, newUser);
+  await saveStudent(newStudent);
+
+  return { user: stripSensitive(newUser), student: newStudent };
+};
+
+/**
+ * Grants access to a user account:
+ * - Admin can grant 'teacher' or 'student' access.
+ * - Teacher can ONLY grant 'student' access (and links the student to themselves).
+ */
+export const grantUserAccess = async (
+  targetUser,
+  { role = null, teacherId = undefined, teacherName = undefined, approver }
+) => {
+  if (!approver || !targetUser) {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const approverRole = normalizeRole(approver.role);
+  const currentTargetRole = normalizeRole(targetUser.role);
+
+  if (currentTargetRole === 'admin') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  if (approverRole === 'teacher') {
+    if (currentTargetRole !== 'student' || (role && role !== 'student')) {
+      throw new Error('TEACHER_STUDENT_ONLY');
+    }
+  } else if (approverRole !== 'admin') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const finalRole =
+    approverRole === 'admin'
+      ? role === 'teacher'
+        ? 'teacher'
+        : 'student'
+      : 'student';
+
+  const resolvedTeacherId =
+    finalRole === 'student'
+      ? teacherId !== undefined
+        ? teacherId
+        : approverRole === 'teacher'
+          ? approver.id
+          : targetUser.teacherId || ''
+      : '';
+
+  const resolvedTeacherName =
+    finalRole === 'student'
+      ? teacherName !== undefined
+        ? teacherName
+        : approverRole === 'teacher'
+          ? approver.name
+          : targetUser.teacherName || ''
+      : '';
+
+  const now = new Date().toISOString();
+  const updatedProfile = {
+    ...targetUser,
+    role: finalRole,
+    accessStatus: 'approved',
+    position: finalRole === 'teacher' ? 'محفظ قرآن كريم' : 'طالب تحفيظ',
+    teacherId: resolvedTeacherId,
+    teacherName: resolvedTeacherName,
+    approvedBy: approver.id,
+    approvedByName: approver.name || (approverRole === 'admin' ? 'مدير النظام' : 'محفظ'),
+    approvedAt: now,
+    updatedAt: now,
+  };
+
+  await saveUserProfile(targetUser.id, updatedProfile);
+
+  // Ensure linked student record exists when granting student access
+  if (finalRole === 'student') {
+    const existingStudent = await getStudentByUser(updatedProfile);
+    if (existingStudent) {
+      await saveStudent({
+        ...existingStudent,
+        userId: targetUser.id,
+        email: targetUser.email || existingStudent.email || '',
+        teacherId: resolvedTeacherId,
+        teacherName: resolvedTeacherName,
+        updatedAt: now,
+      });
+    } else {
+      await saveStudent({
+        id: `st-${Date.now()}`,
+        userId: targetUser.id,
+        name: targetUser.name,
+        email: targetUser.email || '',
+        phone: targetUser.phone || '',
+        age: targetUser.age || '',
+        level: 'مبتدئ',
+        memorizedParts: 0,
+        progress: 0,
+        teacherId: resolvedTeacherId,
+        teacherName: resolvedTeacherName,
+        lastSession: '-',
+        nextSession: '-',
+        joinDate: now.split('T')[0],
+        profileImage: targetUser.profileImage || null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  return stripSensitive(updatedProfile);
+};
+
+export const revokeUserAccess = async (targetUser, { approver, status = 'rejected' }) => {
+  if (!approver || !targetUser) {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const approverRole = normalizeRole(approver.role);
+  const currentTargetRole = normalizeRole(targetUser.role);
+
+  if (currentTargetRole === 'admin') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  if (approverRole === 'teacher' && currentTargetRole !== 'student') {
+    throw new Error('TEACHER_STUDENT_ONLY');
+  }
+
+  if (approverRole !== 'admin' && approverRole !== 'teacher') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const now = new Date().toISOString();
+  const updatedProfile = {
+    ...targetUser,
+    accessStatus: status,
+    revokedBy: approver.id,
+    revokedByName: approver.name || '',
+    updatedAt: now,
+  };
+
+  await saveUserProfile(targetUser.id, updatedProfile);
+  return stripSensitive(updatedProfile);
 };
 
 export const changeUserPassword = async (uid, currentPassword, newPassword) => {

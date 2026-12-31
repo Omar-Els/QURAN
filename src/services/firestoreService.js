@@ -59,7 +59,19 @@ export const getUsers = async () => {
 
 export const getTeachers = async () => {
   const users = await getUsers();
-  return users.filter((u) => u.role === 'teacher');
+  return users.filter(
+    (u) => u.role === 'teacher' && (u.accessStatus || 'approved') === 'approved'
+  );
+};
+
+export const getPendingUsers = async () => {
+  const users = await getUsers();
+  return users.filter((u) => u.accessStatus === 'pending');
+};
+
+export const getManageableUsers = async () => {
+  const users = await getUsers();
+  return users.filter((u) => u.role !== 'admin');
 };
 
 export const saveUserProfile = async (uid, data) => {

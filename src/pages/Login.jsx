@@ -15,9 +15,9 @@ import { loginWithFirebase } from '../services/authService';
 import siteLogo from '../assets/logo.png';
 
 const ROLE_OPTIONS = [
-  { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'متابعة المحفظين والطلاب' },
-  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'إدارة الحلقات والطلاب' },
-  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'متابعة الحفظ والمراجعة' },
+  { id: 'student', label: 'طالب', icon: 'bi-mortarboard', desc: 'الوضع الافتراضي' },
+  { id: 'teacher', label: 'محفظ', icon: 'bi-person-workspace', desc: 'بصلاحية المدير' },
+  { id: 'admin', label: 'مدير', icon: 'bi-shield-check', desc: 'إدارة المركز' },
 ];
 
 const Login = () => {
@@ -26,7 +26,7 @@ const Login = () => {
   const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.auth);
 
-  const [selectedRole, setSelectedRole] = useState('admin');
+  const [selectedRole, setSelectedRole] = useState('student');
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -64,7 +64,18 @@ const Login = () => {
       navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Login error:', err);
-      if (err?.message?.startsWith('ROLE_MISMATCH:')) {
+      if (err?.message?.startsWith('ACCESS_PENDING:')) {
+        const pendingRole = err.message.split(':')[1];
+        dispatch(
+          loginFailure(
+            pendingRole === 'teacher'
+              ? 'حساب المحفظ قيد انتظار موافقة مدير النظام — لا يمكنك الدخول قبل منحك الصلاحية.'
+              : 'حساب الطالب قيد انتظار التفعيل — يرجى انتظار موافقة المدير أو المحفظ المسؤول.'
+          )
+        );
+      } else if (err?.message === 'ACCESS_REVOKED') {
+        dispatch(loginFailure('تم إيقاف أو رفض صلاحية الدخول لهذا الحساب — يرجى التواصل مع الإدارة.'));
+      } else if (err?.message?.startsWith('ROLE_MISMATCH:')) {
         const actual = err.message.split(':')[1];
         const roleName = actual === 'teacher' ? 'محفظ' : actual === 'admin' ? 'مدير' : 'طالب';
         dispatch(loginFailure(`هذا الحساب مسجل بصفة (${roleName}) — يرجى اختيار الوضع الصحيح بالأعلى`));

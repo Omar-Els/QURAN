@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -15,7 +15,9 @@ import {
   saveStudent,
   deleteStudentCascade,
 } from '../services/firestoreService';
+import { createStudentAccount } from '../services/authService';
 import { getEffectiveRole } from '../features/auth/authSlice';
+import AccessRequestsPanel from '../components/AccessRequestsPanel';
 
 const Students = () => {
   const { t } = useTranslation();
@@ -30,25 +32,22 @@ const Students = () => {
   const [loading, setLoading] = useState(true);
   const [teacherFilter, setTeacherFilter] = useState('all');
 
-  useEffect(() => {
-    let active = true;
-    const loadStudents = async () => {
-      setLoading(true);
-      try {
-        const [list, teachersList] = await Promise.all([getStudents(), getTeachers()]);
-        if (active) {
-          setStudents(list);
-          setTeachers(teachersList);
-        }
-      } catch (error) {
-        console.error('Error loading students from Firestore:', error);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    loadStudents();
-    return () => { active = false; };
+  const loadStudents = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [list, teachersList] = await Promise.all([getStudents(), getTeachers()]);
+      setStudents(list);
+      setTeachers(teachersList);
+    } catch (error) {
+      console.error('Error loading students from Firestore:', error);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadStudents();
+  }, [loadStudents]);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
@@ -63,6 +62,9 @@ const Students = () => {
     memorizedParts: 0,
     teacherId: '',
     profileImage: null,
+    grantLoginAccess: false,
+    loginEmail: '',
+    loginPassword: '',
   });
 
   const [imagePreview, setImagePreview] = useState(null);
@@ -78,6 +80,9 @@ const Students = () => {
       memorizedParts: 0,
       teacherId: effectiveRole === 'teacher' && !isRealAdmin ? user?.id || '' : '',
       profileImage: null,
+      grantLoginAccess: false,
+      loginEmail: '',
+      loginPassword: '',
     });
     setImagePreview(null);
   };
@@ -92,15 +97,18 @@ const Students = () => {
       memorizedParts: 0,
       teacherId: effectiveRole === 'teacher' && !isRealAdmin ? user?.id || '' : '',
       profileImage: null,
+      grantLoginAccess: false,
+      loginEmail: '',
+      loginPassword: '',
     });
     setShowModal(true);
   };
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
+    const { name, value, type, checked } = e.target;
     setFormData({
       ...formData,
-      [name]: value,
+      [name]: type === 'checkbox' ? checked : value,
     });
   };
 
@@ -139,26 +147,47 @@ const Students = () => {
 
     try {
       if (modalMode === 'add') {
-        const newStudent = {
-          id: Date.now().toString(),
-          name: formData.name,
-          phone: formData.phone,
-          age: formData.age ? parseInt(formData.age, 10) : '',
-          level: formData.level,
-          memorizedParts,
-          progress: calculatedProgress,
-          teacherId: resolvedTeacherId,
-          teacherName: resolvedTeacherName,
-          lastSession: '-',
-          nextSession: '-',
-          joinDate: new Date().toISOString().split('T')[0],
-          profileImage: formData.profileImage,
-          createdAt: now,
-          updatedAt: now,
-        };
+        if (formData.grantLoginAccess) {
+          if (!formData.loginEmail.trim() || !formData.loginPassword.trim() || formData.loginPassword.length < 6) {
+            alert('يرجى إدخال بريد إلكتروني صالح وكلمة مرور من 6 أحرف على الأقل لمنح الطالب صلاحية الدخول');
+            return;
+          }
+          const { student: createdStudent } = await createStudentAccount({
+            name: formData.name,
+            email: formData.loginEmail,
+            password: formData.loginPassword,
+            phone: formData.phone,
+            age: formData.age,
+            level: formData.level || 'مبتدئ',
+            memorizedParts,
+            teacherId: resolvedTeacherId,
+            teacherName: resolvedTeacherName,
+            profileImage: formData.profileImage,
+            approver: user,
+          });
+          setStudents(prev => [...prev, createdStudent]);
+        } else {
+          const newStudent = {
+            id: Date.now().toString(),
+            name: formData.name,
+            phone: formData.phone,
+            age: formData.age ? parseInt(formData.age, 10) : '',
+            level: formData.level,
+            memorizedParts,
+            progress: calculatedProgress,
+            teacherId: resolvedTeacherId,
+            teacherName: resolvedTeacherName,
+            lastSession: '-',
+            nextSession: '-',
+            joinDate: new Date().toISOString().split('T')[0],
+            profileImage: formData.profileImage,
+            createdAt: now,
+            updatedAt: now,
+          };
 
-        await saveStudent(newStudent);
-        setStudents(prev => [...prev, newStudent]);
+          await saveStudent(newStudent);
+          setStudents(prev => [...prev, newStudent]);
+        }
       } else {
         const updatedStudent = {
           ...selectedStudent,
@@ -180,7 +209,11 @@ const Students = () => {
       handleCloseModal();
     } catch (error) {
       console.error('Error saving student to Firestore:', error);
-      alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
+      if (error?.message === 'EMAIL_IN_USE') {
+        alert('البريد الإلكتروني مستخدم بالفعل لحساب آخر');
+      } else {
+        alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
+      }
     }
   };
 
@@ -264,6 +297,15 @@ const Students = () => {
             </motion.div>
           </HoverElement>
         </div>
+
+        {(effectiveRole === 'teacher' || effectiveRole === 'admin') && (
+          <AccessRequestsPanel
+            mode={effectiveRole === 'admin' ? 'admin' : 'teacher'}
+            currentUser={user}
+            teachers={teachers}
+            onChanged={loadStudents}
+          />
+        )}
 
         <FadeInUp delay={0.2}>
           <Card className="mb-4 shadow-sm">
@@ -848,6 +890,51 @@ const Students = () => {
                       </Form.Select>
                     </div>
                   </Form.Group>
+                )}
+
+                {modalMode === 'add' && (
+                  <div className="mb-3 p-3 rounded border bg-body-tertiary">
+                    <Form.Check
+                      type="switch"
+                      id="grantLoginAccess"
+                      name="grantLoginAccess"
+                      checked={formData.grantLoginAccess}
+                      onChange={handleChange}
+                      label="منح الطالب صلاحية دخول مباشرة للموقع (إنشاء حساب طالب مفعّل)"
+                      className="fw-semibold"
+                    />
+                    {formData.grantLoginAccess && (
+                      <Row className="g-2 mt-2">
+                        <Col md={6}>
+                          <Form.Group>
+                            <Form.Label className="small">البريد الإلكتروني للطالب *</Form.Label>
+                            <Form.Control
+                              type="email"
+                              name="loginEmail"
+                              value={formData.loginEmail}
+                              onChange={handleChange}
+                              required
+                              placeholder="student@example.com"
+                            />
+                          </Form.Group>
+                        </Col>
+                        <Col md={6}>
+                          <Form.Group>
+                            <Form.Label className="small">كلمة المرور *</Form.Label>
+                            <Form.Control
+                              type="password"
+                              name="loginPassword"
+                              value={formData.loginPassword}
+                              onChange={handleChange}
+                              required
+                              minLength={6}
+                              placeholder="6 أحرف على الأقل"
+                            />
+                          </Form.Group>
+                        </Col>
+                      </Row>
+                    )}
+                  </div>
                 )}
 
                 <motion.div
