@@ -96,7 +96,7 @@ export const buildWhatsAppUrl = ({ phone, competition, participantName, result }
   const formatted = formatWhatsAppPhone(phone);
   if (!formatted) return null;
   const message = buildWhatsAppResultMessage({ competition, participantName, result });
-  return `https://wa.me/${formatted}?text=${encodeURIComponent(message)}`;
+  return `https://api.whatsapp.com/send?phone=${formatted}&text=${encodeURIComponent(message)}`;
 };
 
 const escapeHtml = (str) =>
