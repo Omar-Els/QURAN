@@ -10,6 +10,9 @@ import {
   deleteCompetition,
 } from '../services/firestoreService';
 import { getEffectiveRole } from '../features/auth/authSlice';
+import CompetitionPdfModal from '../components/competitions/CompetitionPdfModal';
+import CompetitionResultsModal from '../components/competitions/CompetitionResultsModal';
+import { getRankLabel } from '../utils/competitionExport';
 
 const Competitions = () => {
   const { t } = useTranslation();
@@ -20,6 +23,11 @@ const Competitions = () => {
 
   const [students, setStudents] = useState([]);
   const [competitions, setCompetitions] = useState([]);
+
+  // PDF Export & Manual Results/WhatsApp Modals
+  const [pdfCompetition, setPdfCompetition] = useState(null);
+  const [pdfJustCreated, setPdfJustCreated] = useState(false);
+  const [resultsCompetition, setResultsCompetition] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -159,10 +167,10 @@ const Competitions = () => {
   };
 
   const getProgressColor = (memorizedParts, requiredParts) => {
-    if (!requiredParts) return '#0d6efd';
-    if (memorizedParts === requiredParts) return '#198754';
-    if (memorizedParts > requiredParts) return '#0dcaf0';
-    if (memorizedParts >= requiredParts * 0.7) return '#ffc107';
+    if (!requiredParts) return '#194825';
+    if (memorizedParts === requiredParts) return '#1C522B';
+    if (memorizedParts > requiredParts) return '#2B6B5A';
+    if (memorizedParts >= requiredParts * 0.7) return '#C6A147';
     return '#dc3545';
   };
 
@@ -219,6 +227,7 @@ const Competitions = () => {
           maxAge: formData.maxAge,
           participants: selectedParticipants,
           questions: formData.questions,
+          maxScore: 100,
           results: [],
           createdBy: user?.id || '',
           createdByName: user?.name || '',
@@ -227,6 +236,11 @@ const Competitions = () => {
 
         await saveCompetition(newCompetition);
         setCompetitions(prev => [...prev, newCompetition]);
+        handleCloseModal();
+
+        // Automatically offer PDF exam paper export right after creating the competition
+        setPdfCompetition(newCompetition);
+        setPdfJustCreated(true);
       } else {
         const updatedCompetition = {
           ...selectedCompetition,
@@ -245,9 +259,8 @@ const Competitions = () => {
         setCompetitions(prev =>
           prev.map(c => (c.id === selectedCompetition.id ? updatedCompetition : c))
         );
+        handleCloseModal();
       }
-
-      handleCloseModal();
     } catch (error) {
       console.error('Error saving competition to Firestore:', error);
       alert('حدث خطأ أثناء حفظ المسابقة في قاعدة البيانات');
@@ -265,16 +278,23 @@ const Competitions = () => {
     }
   };
 
-  const handleStartCompetition = (competition) => {
-    // In a real app, this would navigate to a competition page
-    alert(`بدء المسابقة: ${competition.title}`);
+  const handleCompetitionResultsSaved = (updatedCompetition) => {
+    setCompetitions((prev) =>
+      prev.map((c) => (c.id === updatedCompetition.id ? updatedCompetition : c))
+    );
+    setResultsCompetition(updatedCompetition);
   };
 
   return (
     <Container fluid>
       <motion.div>
-        <div className="d-flex justify-content-between align-items-center mb-4">
-          <h2>{t('nav.competitions')}</h2>
+        <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <div>
+            <h2 className="mb-1">{t('nav.competitions')}</h2>
+            <small className="text-muted">
+              إنشاء المسابقات، تصدير أوراق الامتحان بصيغة PDF، رصد الدرجات يدوياً وإرسال النتائج عبر الواتساب
+            </small>
+          </div>
           {canManage && (
             <Button variant="primary" onClick={handleShowAddModal}>
               <i className="bi bi-plus-circle me-2"></i>
@@ -289,15 +309,16 @@ const Competitions = () => {
               <motion.div className="h-100">
                 <Card className="h-100 competition-card">
                   <Card.Header className="bg-primary text-white position-relative py-3">
-                    <h5 className="mb-0 d-flex align-items-center">
-                      <i className="bi bi-trophy me-2"></i>
+                    <h5 className="mb-0 d-flex align-items-center pe-5">
+                      <i className="bi bi-trophy me-2" style={{ color: '#E8CF84' }}></i>
                       {competition.title}
                     </h5>
                     <Badge
-                      bg={competition.results.length > 0 ? "success" : "warning"}
+                      bg={(competition.results || []).length > 0 ? "success" : "warning"}
+                      text={(competition.results || []).length > 0 ? undefined : "dark"}
                       className="position-absolute top-0 end-0 mt-2 me-2"
                     >
-                      {competition.results.length > 0 ? t('completed') : t('upcoming')}
+                      {(competition.results || []).length > 0 ? t('completed') : t('upcoming')}
                     </Badge>
                   </Card.Header>
                   <Card.Body className="d-flex flex-column">
@@ -319,21 +340,21 @@ const Competitions = () => {
                         <div>
                           <small className="text-muted d-block">{t('competitions.participants')}</small>
                           <div className="d-flex align-items-center">
-                            <strong className="me-2">{competition.participants.length}</strong>
+                            <strong className="me-2">{(competition.participants || []).length}</strong>
                             <div className="participant-avatars">
-                              {competition.participants.slice(0, 3).map((participant, i) => (
+                              {(competition.participants || []).slice(0, 3).map((participant, i) => (
                                 <span
-                                  key={participant.id}
+                                  key={participant.id || i}
                                   className="participant-avatar"
-                                  style={{ zIndex: 3-i, backgroundColor: `hsl(${i * 60}, 70%, 60%)` }}
+                                  style={{ zIndex: 3-i, backgroundColor: `hsl(${130 + i * 25}, 45%, 32%)` }}
                                   title={participant.name}
                                 >
-                                  {participant.name.charAt(0)}
+                                  {(participant.name || 'ط').charAt(0)}
                                 </span>
                               ))}
-                              {competition.participants.length > 3 && (
+                              {(competition.participants || []).length > 3 && (
                                 <span className="participant-avatar more-participants">
-                                  +{competition.participants.length - 3}
+                                  +{(competition.participants || []).length - 3}
                                 </span>
                               )}
                             </div>
@@ -376,25 +397,38 @@ const Competitions = () => {
                         </div>
                         <div>
                           <small className="text-muted d-block">{t('competitions.questions')}</small>
-                          <strong>{competition.questions.length}</strong>
+                          <strong>{(competition.questions || []).length}</strong>
                         </div>
                       </div>
 
-                      {competition.results.length > 0 && (
+                      {(competition.results || []).length > 0 && (
                         <div className="mt-3">
-                          <small className="text-muted d-block mb-1">{t('competitions.results')}</small>
+                          <small className="text-muted d-block mb-2 fw-bold">{t('competitions.results')}</small>
                           <div className="results-summary">
                             {competition.results.map((result, i) => {
-                              const student = students.find(s => s.id === result.studentId);
+                              const student = students.find(s => String(s.id) === String(result.studentId));
+                              const pct = result.percentage !== undefined ? result.percentage : result.score;
                               return (
-                                <div key={result.studentId} className="mb-2">
-                                  <div className="d-flex justify-content-between align-items-center mb-1">
-                                    <small>{student?.name || `Student ${i+1}`}</small>
-                                    <small><strong>{result.score}%</strong></small>
+                                <div key={result.studentId || i} className="mb-2">
+                                  <div className="d-flex justify-content-between align-items-center mb-1 gap-1">
+                                    <small className="fw-semibold text-truncate">
+                                      {result.rank ? `${getRankLabel(result.rank)} ` : ''}
+                                      {result.studentName || student?.name || `متسابق ${i+1}`}
+                                    </small>
+                                    <small className="text-nowrap">
+                                      <strong>
+                                        {result.rawScore !== undefined && result.maxScore
+                                          ? `${result.rawScore}/${result.maxScore} (${pct}%)`
+                                          : `${pct}%`}
+                                      </strong>
+                                      {canManage && result.whatsappSentAt && (
+                                        <i className="bi bi-whatsapp text-success ms-1" title="تم إرسال النتيجة على الواتساب"></i>
+                                      )}
+                                    </small>
                                   </div>
                                   <ProgressBar
-                                    now={result.score}
-                                    variant={result.score > 80 ? "success" : result.score > 60 ? "info" : "warning"}
+                                    now={pct}
+                                    variant={pct >= 80 ? "success" : pct >= 60 ? "info" : "warning"}
                                     style={{ height: "6px" }}
                                   />
                                 </div>
@@ -407,35 +441,52 @@ const Competitions = () => {
 
                     <div className="mt-auto">
                       {canManage && (
-                        <div className="d-flex justify-content-between">
-                          <div>
+                        <div className="d-flex flex-column gap-2">
+                          <div className="d-flex gap-2">
                             <Button
                               variant="outline-primary"
                               size="sm"
-                              className="me-2 btn-icon"
-                              onClick={() => handleShowEditModal(competition)}
+                              className="flex-fill"
+                              onClick={() => {
+                                setPdfJustCreated(false);
+                                setPdfCompetition(competition);
+                              }}
                             >
-                              <i className="bi bi-pencil"></i>
+                              <i className="bi bi-file-earmark-pdf me-1"></i>
+                              تصدير PDF
+                            </Button>
+
+                            <Button
+                              variant="success"
+                              size="sm"
+                              className="flex-fill"
+                              onClick={() => setResultsCompetition(competition)}
+                            >
+                              <i className="bi bi-whatsapp me-1"></i>
+                              رصد النتائج
+                            </Button>
+                          </div>
+
+                          <div className="d-flex justify-content-end gap-2">
+                            <Button
+                              variant="outline-secondary"
+                              size="sm"
+                              onClick={() => handleShowEditModal(competition)}
+                              title="تعديل المسابقة"
+                            >
+                              <i className="bi bi-pencil me-1"></i>
+                              تعديل
                             </Button>
 
                             <Button
                               variant="outline-danger"
                               size="sm"
-                              className="btn-icon"
                               onClick={() => handleDelete(competition.id)}
+                              title="حذف المسابقة"
                             >
                               <i className="bi bi-trash"></i>
                             </Button>
                           </div>
-
-                          <Button
-                            variant="primary"
-                            className="btn-icon"
-                            onClick={() => handleStartCompetition(competition)}
-                          >
-                            <i className="bi bi-play-fill me-1"></i>
-                            {t('start')}
-                          </Button>
                         </div>
                       )}
                     </div>
@@ -1535,6 +1586,27 @@ const Competitions = () => {
             )}
           </Modal.Body>
         </Modal>
+
+        {/* Export Exam Paper PDF Modal */}
+        <CompetitionPdfModal
+          show={!!pdfCompetition}
+          onHide={() => {
+            setPdfCompetition(null);
+            setPdfJustCreated(false);
+          }}
+          competition={pdfCompetition}
+          justCreated={pdfJustCreated}
+          onOpenResults={(comp) => setResultsCompetition(comp)}
+        />
+
+        {/* Manual Grading & WhatsApp Notifications Modal */}
+        <CompetitionResultsModal
+          show={!!resultsCompetition}
+          onHide={() => setResultsCompetition(null)}
+          competition={resultsCompetition}
+          students={students}
+          onSaved={handleCompetitionResultsSaved}
+        />
       </motion.div>
     </Container>
   );
