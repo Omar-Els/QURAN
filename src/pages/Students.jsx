@@ -1,32 +1,48 @@
 import { useState, useEffect } from 'react';
-import { useSelector, useDispatch } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Container, Row, Col, Card, Button, Table, Form, Modal, OverlayTrigger, Tooltip } from 'react-bootstrap';
+import { Container, Card, Button, Table, Form, Modal } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
-  FadeIn,
   FadeInUp,
   GradientText,
   HoverElement
 } from '../components/animations/AnimationUtils';
+import {
+  getStudents,
+  saveStudent,
+  deleteStudentCascade,
+} from '../services/firestoreService';
 
 const Students = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
 
-  // استخدام localStorage لتخزين بيانات الطلاب
-  const [students, setStudents] = useState(() => {
-    const savedStudents = localStorage.getItem('students');
-    return savedStudents ? JSON.parse(savedStudents) : [];
-  });
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadStudents = async () => {
+      setLoading(true);
+      try {
+        const list = await getStudents();
+        if (active) setStudents(list);
+      } catch (error) {
+        console.error('Error loading students from Firestore:', error);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadStudents();
+    return () => { active = false; };
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
-
-  // تهيئة tooltips عند تحميل المكون - نستخدم مكونات React Bootstrap بدلاً من JavaScript مباشرة
 
   const [formData, setFormData] = useState({
     name: '',
@@ -58,21 +74,6 @@ const Students = () => {
     setShowModal(true);
   };
 
-  const handleShowEditModal = (student) => {
-    setModalMode('edit');
-    setSelectedStudent(student);
-    setFormData({
-      name: student.name,
-      phone: student.phone,
-      age: student.age || '',
-      level: student.level || '',
-      memorizedParts: student.memorizedParts || 0,
-      profileImage: student.profileImage || null,
-    });
-    setImagePreview(student.profileImage || null);
-    setShowModal(true);
-  };
-
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData({
@@ -84,7 +85,6 @@ const Students = () => {
   const handleImageChange = (e) => {
     const file = e.target.files[0];
     if (file) {
-      // Convert image to base64 string for storage
       const reader = new FileReader();
       reader.onloadend = () => {
         const base64String = reader.result;
@@ -98,153 +98,77 @@ const Students = () => {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     const now = new Date().toISOString();
+    const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
+    const calculatedProgress = Math.round((memorizedParts / 30) * 100);
 
-    if (modalMode === 'add') {
-      // Add new student
-      const newStudent = {
-        id: Date.now().toString(),
-        name: formData.name,
-        phone: formData.phone,
-        age: formData.age ? parseInt(formData.age) : '',
-        level: formData.level,
-        memorizedParts: formData.memorizedParts ? parseInt(formData.memorizedParts) : 0,
-        progress: 0,
-        lastSession: '-',
-        nextSession: '-',
-        joinDate: new Date().toISOString().split('T')[0],
-        profileImage: formData.profileImage,
-        createdAt: now,
-        updatedAt: now,
-      };
+    try {
+      if (modalMode === 'add') {
+        const newStudent = {
+          id: Date.now().toString(),
+          name: formData.name,
+          phone: formData.phone,
+          age: formData.age ? parseInt(formData.age, 10) : '',
+          level: formData.level,
+          memorizedParts,
+          progress: calculatedProgress,
+          lastSession: '-',
+          nextSession: '-',
+          joinDate: new Date().toISOString().split('T')[0],
+          profileImage: formData.profileImage,
+          createdAt: now,
+          updatedAt: now,
+        };
 
-      const updatedStudents = [...students, newStudent];
-      setStudents(updatedStudents);
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
-    } else {
-      // Edit existing student
-      const updatedStudents = students.map(student => {
-        if (student.id === selectedStudent.id) {
-          return {
-            ...student,
-            name: formData.name,
-            phone: formData.phone,
-            age: formData.age ? parseInt(formData.age) : '',
-            level: formData.level,
-            memorizedParts: formData.memorizedParts ? parseInt(formData.memorizedParts) : 0,
-            profileImage: formData.profileImage,
-            updatedAt: now,
-          };
-        }
-        return student;
-      });
+        await saveStudent(newStudent);
+        setStudents(prev => [...prev, newStudent]);
+      } else {
+        const updatedStudent = {
+          ...selectedStudent,
+          name: formData.name,
+          phone: formData.phone,
+          age: formData.age ? parseInt(formData.age, 10) : '',
+          level: formData.level,
+          memorizedParts,
+          progress: calculatedProgress,
+          profileImage: formData.profileImage,
+          updatedAt: now,
+        };
 
-      setStudents(updatedStudents);
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
+        await saveStudent(updatedStudent);
+        setStudents(prev => prev.map(s => (s.id === selectedStudent.id ? updatedStudent : s)));
+      }
+      handleCloseModal();
+    } catch (error) {
+      console.error('Error saving student to Firestore:', error);
+      alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
     }
-
-    handleCloseModal();
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm(t('common.confirm'))) {
-      // حذف الطالب من قائمة الطلاب
-      const updatedStudents = students.filter(student => student.id !== id);
-      setStudents(updatedStudents);
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
-
-      // حذف جميع البيانات المرتبطة بالطالب من localStorage
-
-      // حذف بيانات الطالب الفردية
-      localStorage.removeItem(`student_${id}`);
-
-      // حذف بيانات الحضور
-      localStorage.removeItem(`student_${id}_attendance`);
-
-      // حذف بيانات الجلسات
-      localStorage.removeItem(`student_${id}_sessions`);
-
-      // حذف بيانات السور
-      localStorage.removeItem(`student_${id}_surah`);
-
-      // حذف بيانات التقدم
-      localStorage.removeItem(`student_${id}_progress`);
-
-      // حذف بيانات نقاط القوة والضعف
-      localStorage.removeItem(`student_${id}_strengths_weaknesses`);
-
-      // حذف بيانات الملاحظات
-      localStorage.removeItem(`student_${id}_notes`);
-
-      // حذف الطالب من المسابقات
-      const savedCompetitions = localStorage.getItem('competitions');
-      if (savedCompetitions) {
-        const competitions = JSON.parse(savedCompetitions);
-        const updatedCompetitions = competitions.map(competition => {
-          // إزالة الطالب من قائمة المشاركين في المسابقة
-          if (competition.participants && competition.participants.includes(id)) {
-            return {
-              ...competition,
-              participants: competition.participants.filter(participantId => participantId !== id)
-            };
-          }
-          return competition;
-        });
-        localStorage.setItem('competitions', JSON.stringify(updatedCompetitions));
-      }
-
-      // حذف الطالب من جدول المواعيد
-      const savedSessions = localStorage.getItem('sessions');
-      if (savedSessions) {
-        const sessions = JSON.parse(savedSessions);
-        // حذف جميع الجلسات المرتبطة بالطالب
-        const updatedSessions = sessions.filter(session => session.studentId !== id);
-        localStorage.setItem('sessions', JSON.stringify(updatedSessions));
-      }
-
-      // حذف الطالب من المراجعات
-      const savedReviews = localStorage.getItem('reviews');
-      if (savedReviews) {
-        const reviews = JSON.parse(savedReviews);
-        // حذف جميع المراجعات المرتبطة بالطالب
-        const updatedReviews = reviews.filter(review => review.studentId !== id);
-        localStorage.setItem('reviews', JSON.stringify(updatedReviews));
-      }
-
-      // حذف الطالب من الأنشطة الأخيرة في لوحة التحكم
-      const savedActivities = localStorage.getItem('recentActivities');
-      if (savedActivities) {
-        const activities = JSON.parse(savedActivities);
-        // حذف جميع الأنشطة المرتبطة بالطالب
-        const updatedActivities = activities.filter(activity =>
-          !(activity.type === 'student' && activity.description.includes(id)) &&
-          !(activity.studentId === id)
-        );
-        localStorage.setItem('recentActivities', JSON.stringify(updatedActivities));
-      }
-
-      // تحديث Redux store إذا كان مستخدمًا
       try {
-        // حذف الطالب من Redux store
-        dispatch({ type: 'students/deleteStudentSuccess', payload: id });
+        await deleteStudentCascade(id);
+        setStudents(prev => prev.filter(student => student.id !== id));
 
-        // حذف الجلسات المرتبطة بالطالب من Redux store
-        dispatch({ type: 'schedule/deleteSessionsByStudentId', payload: id });
+        // تحديث Redux store
+        try {
+          dispatch({ type: 'students/deleteStudentSuccess', payload: id });
+          dispatch({ type: 'schedule/deleteSessionsByStudentId', payload: id });
+          dispatch({ type: 'review/deleteReviewsByStudentId', payload: id });
+          dispatch({ type: 'competitions/removeStudentFromCompetitions', payload: id });
+        } catch (error) {
+          console.error('Error updating Redux store:', error);
+        }
 
-        // حذف المراجعات المرتبطة بالطالب من Redux store
-        dispatch({ type: 'review/deleteReviewsByStudentId', payload: id });
-
-        // إزالة الطالب من المسابقات في Redux store
-        dispatch({ type: 'competitions/removeStudentFromCompetitions', payload: id });
+        alert('تم حذف الطالب وجميع بياناته بنجاح');
       } catch (error) {
-        console.error('Error updating Redux store:', error);
+        console.error('Error deleting student from Firestore:', error);
+        alert('حدث خطأ أثناء حذف الطالب من قاعدة البيانات');
       }
-
-      // عرض رسالة نجاح
-      alert('تم حذف الطالب وجميع بياناته بنجاح');
     }
   };
 
@@ -306,22 +230,34 @@ const Students = () => {
           <Card className="shadow-sm">
             <Card.Body>
               <Table responsive hover>
-                <thead className="bg-light">
+                <thead>
                   <tr>
-                    <th className="text-dark fw-bold">{t('students.name')}</th>
-                    <th className="text-dark fw-bold">{t('students.phone')}</th>
-                    <th className="text-dark fw-bold">العمر</th>
-                    <th className="text-dark fw-bold">المستوى</th>
-                    <th className="text-dark fw-bold">الأجزاء المحفوظة</th>
-                    <th className="text-dark fw-bold">{t('students.progress')}</th>
-                    <th className="text-dark fw-bold">{t('students.lastSession')}</th>
-                    <th className="text-dark fw-bold">{t('students.nextSession')}</th>
-                    <th className="text-dark fw-bold">{t('common.edit')}</th>
+                    <th className="fw-bold">{t('students.name')}</th>
+                    <th className="fw-bold">{t('students.phone')}</th>
+                    <th className="fw-bold">العمر</th>
+                    <th className="fw-bold">المستوى</th>
+                    <th className="fw-bold">الأجزاء المحفوظة</th>
+                    <th className="fw-bold">{t('students.progress')}</th>
+                    <th className="fw-bold">{t('students.lastSession')}</th>
+                    <th className="fw-bold">{t('students.nextSession')}</th>
+                    <th className="fw-bold">{t('common.edit')}</th>
                   </tr>
                 </thead>
               <tbody>
-                {filteredStudents.length > 0 ? (
-                  filteredStudents.map(student => (
+                {loading ? (
+                  <tr>
+                    <td colSpan="9" className="text-center py-5">
+                      <div className="spinner-border text-success" role="status">
+                        <span className="visually-hidden">{t('common.loading')}</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : filteredStudents.length > 0 ? (
+                  filteredStudents.map(student => {
+                    const studentProgress = student.progress > 0
+                      ? student.progress
+                      : Math.round(((student.memorizedParts || 0) / 30) * 100);
+                    return (
                     <motion.tr
                       key={student.id}
                       initial={{ opacity: 0, y: 20 }}
@@ -332,7 +268,7 @@ const Students = () => {
                         transition: { duration: 0.2 }
                       }}
                     >
-                      <td className="text-dark fw-medium">
+                      <td className="fw-medium">
                         <motion.div
                           whileHover={{ scale: 1.05 }}
                           className="position-relative custom-tooltip d-flex align-items-center"
@@ -355,8 +291,8 @@ const Students = () => {
                           </Link>
                         </motion.div>
                       </td>
-                      <td className="text-dark fw-medium">{student.phone}</td>
-                      <td className="text-dark fw-medium">
+                      <td className="fw-medium">{student.phone}</td>
+                      <td className="fw-medium">
                         {student.age ? (
                           <span className="badge bg-secondary">
                             <i className="bi bi-person-badge me-1"></i>
@@ -366,7 +302,7 @@ const Students = () => {
                           <span className="text-muted">-</span>
                         )}
                       </td>
-                      <td className="text-dark fw-medium">
+                      <td className="fw-medium">
                         {student.level ? (
                           <span className="badge bg-info text-dark">
                             {student.level}
@@ -375,7 +311,7 @@ const Students = () => {
                           <span className="text-muted">-</span>
                         )}
                       </td>
-                      <td className="text-dark fw-medium">
+                      <td className="fw-medium">
                         {student.memorizedParts !== undefined ? (
                           <div className="d-flex align-items-center">
                             <span className="badge bg-success me-2">
@@ -406,12 +342,12 @@ const Students = () => {
                             <motion.div
                               className="progress-bar bg-success"
                               role="progressbar"
-                              style={{ width: `${student.progress}%` }}
-                              aria-valuenow={student.progress}
+                              style={{ width: `${studentProgress}%` }}
+                              aria-valuenow={studentProgress}
                               aria-valuemin="0"
                               aria-valuemax="100"
                               initial={{ width: 0 }}
-                              animate={{ width: `${student.progress}%` }}
+                              animate={{ width: `${studentProgress}%` }}
                               transition={{ duration: 1, delay: 0.3 * filteredStudents.indexOf(student) }}
                             ></motion.div>
                           </div>
@@ -419,14 +355,14 @@ const Students = () => {
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             transition={{ duration: 0.5, delay: 0.4 * filteredStudents.indexOf(student) }}
-                            className="text-dark fw-medium"
+                            className="fw-medium"
                           >
-                            {student.progress}%
+                            {studentProgress}%
                           </motion.small>
                         </motion.div>
                       </td>
-                      <td className="text-dark fw-medium">{student.lastSession}</td>
-                      <td className="text-dark fw-medium">{student.nextSession}</td>
+                      <td className="fw-medium">{student.lastSession}</td>
+                      <td className="fw-medium">{student.nextSession}</td>
                       <td>
                         <div className="d-flex">
                           <motion.div
@@ -479,7 +415,8 @@ const Students = () => {
                         </div>
                       </td>
                     </motion.tr>
-                  ))
+                    );
+                  })
                 ) : (
                   <motion.tr
                     initial={{ opacity: 0 }}
@@ -506,7 +443,7 @@ const Students = () => {
                         ></motion.i>
                       </motion.div>
                       <motion.p
-                        className="mt-3 text-dark fw-medium"
+                        className="mt-3 fw-medium"
                         initial={{ y: 20, opacity: 0 }}
                         animate={{ y: 0, opacity: 1 }}
                         transition={{ duration: 0.5, delay: 0.4 }}
@@ -612,7 +549,7 @@ const Students = () => {
                   </div>
 
                   <Form.Group className="mb-3">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="fw-medium">
                       <i className="bi bi-person-fill me-1 text-success"></i>
                       اسم الطالب
                     </Form.Label>
@@ -647,7 +584,7 @@ const Students = () => {
                   transition={{ duration: 0.3, delay: 0.3 }}
                 >
                   <Form.Group className="mb-3">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="fw-medium">
                       <i className="bi bi-telephone-fill me-1 text-success"></i>
                       رقم الهاتف
                     </Form.Label>
@@ -681,7 +618,7 @@ const Students = () => {
                   transition={{ duration: 0.3, delay: 0.4 }}
                 >
                   <Form.Group className="mb-3">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="fw-medium">
                       <i className="bi bi-calendar-date me-1 text-success"></i>
                       عمر الطالب
                     </Form.Label>
@@ -716,7 +653,7 @@ const Students = () => {
                   transition={{ duration: 0.3, delay: 0.5 }}
                 >
                   <Form.Group className="mb-3">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="fw-medium">
                       <i className="bi bi-bar-chart-fill me-1 text-success"></i>
                       مستوى الطالب
                     </Form.Label>
@@ -751,7 +688,7 @@ const Students = () => {
                   transition={{ duration: 0.3, delay: 0.6 }}
                 >
                   <Form.Group className="mb-3">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="fw-medium">
                       <i className="bi bi-book-fill me-1 text-success"></i>
                       عدد الأجزاء المحفوظة
                     </Form.Label>

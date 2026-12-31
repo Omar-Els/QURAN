@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
-import { Form, Button, Card, Container, Alert, Row, Col } from 'react-bootstrap';
+import { Link, useNavigate } from 'react-router-dom';
+import { Form, Button, Card, Container, Alert } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
   FadeIn,
   FadeInUp,
-  HoverElement,
   GradientText
 } from '../components/animations/AnimationUtils';
 
 import { loginStart, loginSuccess, loginFailure } from '../features/auth/authSlice';
+import { loginWithFirebase } from '../services/authService';
 
 const Login = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.auth);
 
   const [formData, setFormData] = useState({
@@ -32,86 +33,24 @@ const Login = () => {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    console.log('Login attempt with:', formData.email);
+    if (!formData.email || !formData.password) {
+      dispatch(loginFailure(t('auth.invalidCredentials')));
+      return;
+    }
+
     dispatch(loginStart());
 
-    // Simulate API call
-    setTimeout(() => {
-      // For demo purposes, we'll use a simple validation
-      if (formData.email && formData.password) {
-        // Get users from localStorage or create a default admin if none exists
-        const savedUsers = localStorage.getItem('users');
-        let users = [];
-
-        if (savedUsers) {
-          users = JSON.parse(savedUsers);
-          console.log('Found users in localStorage:', users.length);
-        } else {
-          console.log('No users found, creating default admin');
-          // Create a default admin user if no users exist
-          const defaultAdmin = {
-            id: '1',
-            name: 'مدير النظام',
-            email: 'admin@example.com',
-            password: 'admin123',
-            role: 'admin',
-          };
-          users = [defaultAdmin];
-          localStorage.setItem('users', JSON.stringify(users));
-        }
-
-        // Find user by email and password
-        const user = users.find(
-          (u) => u.email === formData.email && u.password === formData.password
-        );
-
-        console.log('User found?', !!user);
-
-        if (user) {
-          console.log('Logging in user:', user.name);
-          // Update last login date
-          const lastLogin = new Date().toISOString();
-
-          // Update user in localStorage with last login
-          const updatedUsers = users.map(u => {
-            if (u.id === user.id) {
-              return {
-                ...u,
-                lastLogin
-              };
-            }
-            return u;
-          });
-          localStorage.setItem('users', JSON.stringify(updatedUsers));
-
-          // Create a user object without the password
-          const userData = {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            lastLogin
-          };
-
-          console.log('Dispatching loginSuccess with:', userData);
-          dispatch(loginSuccess(userData));
-
-          // Force navigation to dashboard after successful login
-          setTimeout(() => {
-            console.log('Redirecting to dashboard...');
-            window.location.href = '/dashboard';
-          }, 500);
-        } else {
-          console.log('Login failed: Invalid credentials');
-          dispatch(loginFailure(t('auth.invalidCredentials')));
-        }
-      } else {
-        dispatch(loginFailure(t('auth.invalidCredentials')));
-      }
-    }, 1000);
+    try {
+      const userData = await loginWithFirebase(formData.email, formData.password);
+      dispatch(loginSuccess(userData));
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      console.error('Login error:', err);
+      dispatch(loginFailure(t('auth.invalidCredentials')));
+    }
   };
 
   return (
@@ -257,7 +196,7 @@ const Login = () => {
                   <FadeInUp delay={0.6}>
                     <div className="text-center mt-4">
                       <p className="mb-0">
-                        {t('common.noData')} {t('auth.register')}?{' '}
+                        {t('auth.noAccount')}{' '}
                         <motion.span
                           whileHover={{ scale: 1.1 }}
                           style={{ display: 'inline-block' }}

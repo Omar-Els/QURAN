@@ -10,7 +10,14 @@
     "schedule": "المواعيد",
     "review": "المراجعة",
     "competitions": "المسابقات",
-    "settings": "الإعدادات"
+    "settings": "الإعدادات",
+    "notifications": "الإشعارات",
+    "contact": "تواصل معنا",
+    "profile": "الملف الشخصي"
+  },
+  "theme": {
+    "darkMode": "الوضع الداكن",
+    "lightMode": "الوضع الفاتح"
   },
   "auth": {
     "login": "تسجيل الدخول",
@@ -27,7 +34,9 @@
     "rememberMe": "تذكرني",
     "loginRequired": "يجب تسجيل الدخول",
     "loginRequiredMessage": "يرجى تسجيل الدخول أو إنشاء حساب جديد للوصول إلى هذه الصفحة",
-    "invalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة"
+    "invalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
+    "noAccount": "ليس لديك حساب؟",
+    "haveAccount": "لديك حساب بالفعل؟"
   },
   "dashboard": {
     "welcome": "مرحباً بك في نظام محفظ القرآن الكريم",

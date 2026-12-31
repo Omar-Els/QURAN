@@ -1,14 +1,13 @@
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Container, Row, Col, Card, Button } from 'react-bootstrap';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { motion } from 'framer-motion';
 import quranIllustration from '../assets/quran-illustration.js';
 
 const Home = () => {
   const { t } = useTranslation();
-  const { isAuthenticated, user } = useSelector((state) => state.auth);
-  const dispatch = useDispatch();
+  const { isAuthenticated } = useSelector((state) => state.auth);
   const navigate = useNavigate();
 
   const features = [
@@ -109,7 +108,8 @@ const Home = () => {
               {t('app.description')}
             </motion.p>
             <motion.div
-              className="d-flex gap-3 mt-4"
+              className="d-flex gap-3 mt-4 position-relative"
+              style={{ zIndex: 3 }}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.6 }}
@@ -142,17 +142,22 @@ const Home = () => {
               initial="hidden"
               animate="visible"
               variants={quranAnimationVariants}
-              className="quran-animation-container"
+              className="quran-animation-container position-relative"
             >
               <motion.div
                 animate={floatingAnimation}
-                className="position-relative"
+                className="position-relative d-inline-block p-4 rounded-circle"
+                style={{
+                  background: 'radial-gradient(circle, rgba(76, 175, 80, 0.2) 0%, rgba(30, 123, 58, 0.08) 65%, transparent 100%)'
+                }}
               >
                 <motion.img
                   src={quranIllustration}
                   alt="Quran Illustration"
-                  className="img-fluid rounded"
-                  style={{ maxHeight: '400px', zIndex: 2, position: 'relative' }}
+                  width={260}
+                  height={260}
+                  className="img-fluid rounded quran-hero-illustration"
+                  style={{ width: '260px', height: '260px', objectFit: 'contain', zIndex: 2, position: 'relative' }}
                   animate={glowAnimation}
                   whileHover={{ scale: 1.05, transition: { duration: 0.3 } }}
                 />
@@ -177,6 +182,7 @@ const Home = () => {
                     height: '80%',
                     background: 'radial-gradient(circle, rgba(76, 175, 80, 0.3) 0%, rgba(76, 175, 80, 0) 70%)',
                     borderRadius: '50%',
+                    pointerEvents: 'none',
                     zIndex: 1
                   }}
                 />
@@ -190,6 +196,7 @@ const Home = () => {
                   width: '100%',
                   height: '100%',
                   overflow: 'hidden',
+                  pointerEvents: 'none',
                   zIndex: 0
                 }}
               >
@@ -330,24 +337,18 @@ const Home = () => {
         </motion.h2>
 
         <motion.p
-          className="lead"
+          className="lead text-body-secondary"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.5 }}
           whileHover={{
             scale: 1.05,
-            color: "#1e7b3a",
             transition: { duration: 0.2 }
           }}
         >
-          <motion.span
-            animate={{
-              color: ['#333', '#1e7b3a', '#333'],
-              transition: { duration: 5, repeat: Infinity, repeatType: "reverse" }
-            }}
-          >
-            نظام متكامل لإدارة حلقات تحفيظ القرآن الكريم
-          </motion.span>
+          <span>
+            {t('app.description')}
+          </span>
         </motion.p>
       </motion.div>
 

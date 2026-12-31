@@ -16,6 +16,13 @@ import {
 } from '../components/animations/AnimationUtils';
 import { StudentSessions, StudentProgress, StudentNotes } from '../components/student/StudentComponents';
 import StrengthsWeaknessesEditor from '../components/student/StrengthsWeaknessesEditor';
+import {
+  getStudentById,
+  saveStudent,
+  getStudentDetails,
+  saveStudentDetails,
+  saveSession,
+} from '../services/firestoreService';
 
 const StudentDetails = ({ isEditMode = false }) => {
   const { id } = useParams();
@@ -92,134 +99,83 @@ const StudentDetails = ({ isEditMode = false }) => {
   };
 
   // Handle form submission
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Update the student data
+    const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
+    const calculatedProgress = Math.round((memorizedParts / 30) * 100);
+
     const updatedStudent = {
       ...student,
+      id: String(id),
       name: formData.name,
       phone: formData.phone,
-      age: formData.age ? parseInt(formData.age) : '',
+      age: formData.age ? parseInt(formData.age, 10) : '',
       level: formData.level,
-      memorizedParts: formData.memorizedParts ? parseInt(formData.memorizedParts) : 0,
+      memorizedParts,
+      progress: calculatedProgress,
       joinDate: formData.joinDate || new Date().toISOString().split('T')[0],
       lastSession: formData.lastSession || '-',
       nextSession: formData.nextSession || '-',
       profileImage: formData.profileImage,
+      updatedAt: new Date().toISOString(),
     };
 
-    // Update local state
-    setStudent(updatedStudent);
+    try {
+      await saveStudent(updatedStudent);
+      setStudent(updatedStudent);
+      setShowSaveSuccess(true);
 
-    // Save to localStorage for this student
-    const storageKey = `student_${id}`;
-    localStorage.setItem(storageKey, JSON.stringify(updatedStudent));
-
-    // Update the student in the students list
-    const savedStudents = localStorage.getItem('students');
-    if (savedStudents) {
-      const students = JSON.parse(savedStudents);
-      const updatedStudents = students.map(s => {
-        if (s.id === id) {
-          return {
-            ...s,
-            name: formData.name,
-            phone: formData.phone,
-            age: formData.age ? parseInt(formData.age) : '',
-            level: formData.level,
-            memorizedParts: formData.memorizedParts ? parseInt(formData.memorizedParts) : 0,
-            joinDate: formData.joinDate || s.joinDate,
-            lastSession: formData.lastSession || s.lastSession,
-            nextSession: formData.nextSession || s.nextSession,
-            profileImage: formData.profileImage,
-          };
+      setTimeout(() => {
+        setShowSaveSuccess(false);
+        if (isEditMode) {
+          navigate(`/students/${id}`);
+        } else {
+          setActiveTab('overview');
         }
-        return s;
-      });
-
-      // Save updated students list
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
+      }, 1500);
+    } catch (error) {
+      console.error('Error saving student details to Firestore:', error);
+      alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
     }
-
-    // Show success message
-    setShowSaveSuccess(true);
-
-    // Hide success message after 3 seconds
-    setTimeout(() => {
-      setShowSaveSuccess(false);
-
-      // Navigate back to details view
-      if (isEditMode) {
-        navigate(`/students/${id}`);
-      } else {
-        setActiveTab('overview');
-      }
-    }, 2000);
   };
 
   // Handle updating strengths and weaknesses
-  const handleUpdateStrengthsWeaknesses = (updatedData) => {
-    // Update local state
+  const handleUpdateStrengthsWeaknesses = async (updatedData) => {
     setStrengthsWeaknesses(updatedData);
-
-    // Save to localStorage
-    const storageKey = `student_${id}_strengths_weaknesses`;
-    localStorage.setItem(storageKey, JSON.stringify(updatedData));
+    try {
+      await saveStudentDetails(id, { strengthsWeaknesses: updatedData });
+    } catch (error) {
+      console.error('Error saving strengths/weaknesses to Firestore:', error);
+    }
   };
 
   // Handle updating progress
-  const handleUpdateProgress = (progress) => {
-    // Update local state
-    setStudent({
+  const handleUpdateProgress = async (progress) => {
+    const updatedStudent = {
       ...student,
-      progress: progress
-    });
-
-    // Save to localStorage for this student
-    const storageKey = `student_${id}`;
-    localStorage.setItem(storageKey, JSON.stringify({
-      ...student,
-      progress: progress
-    }));
-
-    // Update the student in the students list
-    const savedStudents = localStorage.getItem('students');
-    if (savedStudents) {
-      const students = JSON.parse(savedStudents);
-      const updatedStudents = students.map(s => {
-        if (s.id === id) {
-          return {
-            ...s,
-            progress: progress
-          };
-        }
-        return s;
-      });
-
-      // Save updated students list
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
+      id: String(id),
+      progress,
+      updatedAt: new Date().toISOString(),
+    };
+    setStudent(updatedStudent);
+    try {
+      await saveStudent(updatedStudent);
+    } catch (error) {
+      console.error('Error saving progress to Firestore:', error);
     }
   };
 
   // Handle updating attendance
-  const handleUpdateAttendance = (type) => {
-    // Create a copy of the current attendance data
-    const updatedAttendance = [...attendanceData];
-
-    // Find the index of the attendance type (حضور or غياب)
-    const index = updatedAttendance.findIndex(item => item.name === type);
-
-    if (index !== -1) {
-      // Increment the value
-      updatedAttendance[index].value += 1;
-
-      // Update local state
-      setAttendanceData(updatedAttendance);
-
-      // Save to localStorage
-      const attendanceKey = `student_${id}_attendance`;
-      localStorage.setItem(attendanceKey, JSON.stringify(updatedAttendance));
+  const handleUpdateAttendance = async (type) => {
+    const updatedAttendance = attendanceData.map((item) =>
+      item.name === type ? { ...item, value: item.value + 1 } : item
+    );
+    setAttendanceData(updatedAttendance);
+    try {
+      await saveStudentDetails(id, { attendanceData: updatedAttendance });
+    } catch (error) {
+      console.error('Error saving attendance to Firestore:', error);
     }
   };
 
@@ -233,7 +189,7 @@ const StudentDetails = ({ isEditMode = false }) => {
     rating: 5,
     status: 'upcoming',
     notes: '',
-    isWeekly: true, // جلسة أسبوعية ثابتة
+    isWeekly: true,
   });
 
   // Handle session form change
@@ -246,98 +202,68 @@ const StudentDetails = ({ isEditMode = false }) => {
   };
 
   // Handle adding a new session
-  const handleAddSession = (e) => {
+  const handleAddSession = async (e) => {
     e.preventDefault();
 
-    // Create session date time
     const sessionDateTime = new Date(`${sessionFormData.date}T${sessionFormData.time}`);
-
-    // إنشاء مصفوفة لتخزين الجلسات الجديدة
+    const baseId = Date.now();
     const newSessions = [];
 
-    // إنشاء الجلسة الأولى
     const firstSession = {
-      id: Date.now().toString(),
+      id: String(baseId),
+      studentId: String(id),
+      student: { id: String(id), name: student?.name || '' },
       date: sessionDateTime.toISOString(),
-      duration: parseInt(sessionFormData.duration),
-      verses: parseInt(sessionFormData.verses),
-      rating: parseInt(sessionFormData.rating),
+      duration: parseInt(sessionFormData.duration, 10),
+      verses: parseInt(sessionFormData.verses, 10),
+      rating: parseInt(sessionFormData.rating, 10),
       status: sessionFormData.status,
       notes: sessionFormData.notes,
       isWeekly: sessionFormData.isWeekly,
     };
-
-    // إضافة الجلسة الأولى إلى المصفوفة
     newSessions.push(firstSession);
 
-    // إذا كانت الجلسة أسبوعية، أضف جلسات للأسابيع القادمة (8 أسابيع)
     if (sessionFormData.isWeekly && sessionFormData.status === 'upcoming') {
       for (let i = 1; i <= 8; i++) {
-        // إنشاء تاريخ الجلسة القادمة (أسبوع بعد الجلسة السابقة)
         const nextSessionDate = new Date(sessionDateTime);
         nextSessionDate.setDate(nextSessionDate.getDate() + (i * 7));
-
-        // إنشاء جلسة جديدة
-        const nextSession = {
-          id: Date.now().toString() + i,
+        newSessions.push({
+          id: `${baseId}_${i}`,
+          studentId: String(id),
+          student: { id: String(id), name: student?.name || '' },
           date: nextSessionDate.toISOString(),
-          duration: parseInt(sessionFormData.duration),
-          verses: parseInt(sessionFormData.verses),
-          rating: parseInt(sessionFormData.rating),
+          duration: parseInt(sessionFormData.duration, 10),
+          verses: parseInt(sessionFormData.verses, 10),
+          rating: parseInt(sessionFormData.rating, 10),
           status: 'upcoming',
           notes: sessionFormData.notes,
           isWeekly: sessionFormData.isWeekly,
-        };
-
-        // إضافة الجلسة إلى المصفوفة
-        newSessions.push(nextSession);
+        });
       }
     }
 
-    // دمج الجلسات الجديدة مع الجلسات الحالية
     const updatedSessions = [...sessions, ...newSessions];
     setSessions(updatedSessions);
 
-    // حفظ الجلسات في localStorage
-    const sessionsKey = `student_${id}_sessions`;
-    localStorage.setItem(sessionsKey, JSON.stringify(updatedSessions));
-
-    // تحديث آخر جلسة أو الجلسة القادمة للطالب بناءً على الحالة
-    let updatedStudent = { ...student };
-
-    if (sessionFormData.status === 'completed') {
-      updatedStudent.lastSession = sessionFormData.date;
-    } else {
-      updatedStudent.nextSession = sessionFormData.date;
-    }
-
-    // تحديث بيانات الطالب
+    const updatedStudent = {
+      ...student,
+      id: String(id),
+      lastSession: sessionFormData.status === 'completed' ? sessionFormData.date : student.lastSession,
+      nextSession: sessionFormData.status === 'upcoming' ? sessionFormData.date : student.nextSession,
+      updatedAt: new Date().toISOString(),
+    };
     setStudent(updatedStudent);
 
-    // حفظ بيانات الطالب في localStorage
-    const storageKey = `student_${id}`;
-    localStorage.setItem(storageKey, JSON.stringify(updatedStudent));
-
-    // تحديث الطالب في قائمة الطلاب
-    const savedStudents = localStorage.getItem('students');
-    if (savedStudents) {
-      const students = JSON.parse(savedStudents);
-      const updatedStudents = students.map(s => {
-        if (s.id === id) {
-          return {
-            ...s,
-            lastSession: sessionFormData.status === 'completed' ? sessionFormData.date : s.lastSession,
-            nextSession: sessionFormData.status === 'upcoming' ? sessionFormData.date : s.nextSession,
-          };
-        }
-        return s;
-      });
-
-      // حفظ قائمة الطلاب المحدثة
-      localStorage.setItem('students', JSON.stringify(updatedStudents));
+    try {
+      await Promise.all([
+        saveStudentDetails(id, { sessions: updatedSessions }),
+        saveStudent(updatedStudent),
+        ...newSessions.map((s) => saveSession(s)),
+      ]);
+    } catch (error) {
+      console.error('Error saving student sessions to Firestore:', error);
     }
 
-    // إغلاق النافذة المنبثقة وإعادة تعيين النموذج
     setShowSessionModal(false);
     setSessionFormData({
       date: new Date().toISOString().split('T')[0],
@@ -352,195 +278,85 @@ const StudentDetails = ({ isEditMode = false }) => {
   };
 
   useEffect(() => {
-    console.log("StudentDetails useEffect called with id:", id);
+    let active = true;
 
-    // Fetch student data
-    // In a real app, this would be an API call
     const fetchData = async () => {
       setLoading(true);
+      try {
+        const [foundStudent, details] = await Promise.all([
+          getStudentById(id),
+          getStudentDetails(id),
+        ]);
 
-      // استرجاع بيانات الطلاب من localStorage
-      const savedStudents = localStorage.getItem('students');
-      const students = savedStudents ? JSON.parse(savedStudents) : [];
+        if (!active) return;
 
-      console.log("Requested student ID:", id);
-      console.log("Available student IDs:", students.map(s => s.id));
-
-      // البحث عن الطالب باستخدام المعرف
-      let foundStudent = null;
-
-      // محاولة العثور على الطالب باستخدام المعرف كما هو
-      foundStudent = students.find(s => s.id === id);
-
-      if (!foundStudent) {
-        // إذا لم يتم العثور على الطالب، حاول استخدام المعرف كرقم
-        foundStudent = students.find(s => s.id === String(id));
-      }
-
-      console.log("Found student:", foundStudent);
-
-      // إذا لم يتم العثور على الطالب، انتقل إلى صفحة الطلاب
-      if (!foundStudent && students.length > 0) {
-        navigate('/students');
-        return;
-      } else if (!foundStudent && students.length === 0) {
-        // إذا لم يكن هناك طلاب، أنشئ طالب افتراضي
-        foundStudent = {
-          id: '1',
-          name: 'طالب جديد',
-          email: 'student@example.com',
-          phone: '0123456789',
-          progress: 0,
-          lastSession: '-',
-          nextSession: '-',
-          joinDate: new Date().toISOString().split('T')[0]
-        };
-      }
-
-      // استخدم الطالب الذي تم العثور عليه
-      let studentToUse = foundStudent;
-
-      // Check if we have saved data in localStorage
-      const storageKey = `student_${id}`;
-      const savedStudentData = localStorage.getItem(storageKey);
-
-      if (savedStudentData) {
-        try {
-          const parsedData = JSON.parse(savedStudentData);
-          console.log("Found saved student data:", parsedData);
-          studentToUse = { ...studentToUse, ...parsedData };
-        } catch (error) {
-          console.error("Error parsing saved student data:", error);
+        if (!foundStudent) {
+          navigate('/students');
+          return;
         }
-      }
 
-      console.log("Student to use:", studentToUse);
-      setStudent(studentToUse);
+        setStudent(foundStudent);
+        setFormData({
+          name: foundStudent.name || '',
+          phone: foundStudent.phone || '',
+          age: foundStudent.age || '',
+          level: foundStudent.level || '',
+          memorizedParts: foundStudent.memorizedParts || 0,
+          joinDate: foundStudent.joinDate || new Date().toISOString().split('T')[0],
+          lastSession: foundStudent.lastSession || '-',
+          nextSession: foundStudent.nextSession || '-',
+          profileImage: foundStudent.profileImage || null,
+        });
+        setImagePreview(foundStudent.profileImage || null);
 
-      // Set form data for edit mode
-      setFormData({
-        name: studentToUse.name,
-        phone: studentToUse.phone,
-        age: studentToUse.age || '',
-        level: studentToUse.level || '',
-        memorizedParts: studentToUse.memorizedParts || 0,
-        joinDate: studentToUse.joinDate || new Date().toISOString().split('T')[0],
-        lastSession: studentToUse.lastSession || '-',
-        nextSession: studentToUse.nextSession || '-',
-        profileImage: studentToUse.profileImage || null,
-      });
+        setSessions(details?.sessions || []);
+        setProgressData(details?.progressData || []);
 
-      // Set image preview
-      setImagePreview(studentToUse.profileImage || null);
-
-      // استرجاع الجلسات من localStorage
-      const sessionsKey = `student_${id}_sessions`;
-      const savedSessions = localStorage.getItem(sessionsKey);
-      const sessions = savedSessions ? JSON.parse(savedSessions) : [];
-
-      setSessions(sessions);
-
-      // استرجاع بيانات التقدم من localStorage
-      const progressKey = `student_${id}_progress`;
-      const savedProgress = localStorage.getItem(progressKey);
-      const progressData = savedProgress ? JSON.parse(savedProgress) : [];
-
-      setProgressData(progressData);
-
-      // استرجاع بيانات السور من localStorage
-      const surahKey = `student_${id}_surah`;
-      const savedSurah = localStorage.getItem(surahKey);
-
-      if (savedSurah) {
-        setSurahData(JSON.parse(savedSurah));
-      } else {
-        // إذا لم تكن هناك بيانات محفوظة، استخدم بيانات افتراضية
-        const surahs = [
+        const defaultSurahProgress = [
           { name: 'الفاتحة', verses: 7 },
           { name: 'البقرة', verses: 286 },
           { name: 'آل عمران', verses: 200 },
           { name: 'النساء', verses: 176 },
           { name: 'المائدة', verses: 120 },
           { name: 'الأنعام', verses: 165 }
-        ];
+        ].map(surah => ({
+          name: surah.name,
+          memorized: 0,
+          remaining: surah.verses,
+          percentage: 0
+        }));
 
-        const surahProgress = surahs.map(surah => {
-          return {
-            name: surah.name,
-            memorized: 0,
-            remaining: surah.verses,
-            percentage: 0
-          };
-        });
-
-        setSurahData(surahProgress);
-        localStorage.setItem(surahKey, JSON.stringify(surahProgress));
-      }
-
-      // استرجاع بيانات الحضور من localStorage
-      const attendanceKey = `student_${id}_attendance`;
-      const savedAttendance = localStorage.getItem(attendanceKey);
-
-      if (savedAttendance) {
-        setAttendanceData(JSON.parse(savedAttendance));
-      } else {
-        // إذا لم تكن هناك بيانات محفوظة، استخدم بيانات افتراضية
         const defaultAttendance = [
           { name: 'حضور', value: 0 },
           { name: 'غياب', value: 0 }
         ];
 
-        setAttendanceData(defaultAttendance);
-        localStorage.setItem(attendanceKey, JSON.stringify(defaultAttendance));
+        const defaultStrengthsWeaknesses = {
+          strengths: [
+            'حفظ سريع للآيات الجديدة',
+            'تجويد ممتاز',
+            'التزام بمواعيد الجلسات'
+          ],
+          weaknesses: [
+            'صعوبة في مراجعة السور الطويلة',
+            'بحاجة إلى تحسين في مخارج الحروف'
+          ]
+        };
+
+        setSurahData(details?.surahData || defaultSurahProgress);
+        setAttendanceData(details?.attendanceData || defaultAttendance);
+        setStrengthsWeaknesses(details?.strengthsWeaknesses || defaultStrengthsWeaknesses);
+        setNotes(details?.notes || []);
+      } catch (error) {
+        console.error('Error loading student details from Firestore:', error);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      // Generate strengths and weaknesses
-      const defaultStrengthsWeaknesses = {
-        strengths: [
-          'حفظ سريع للآيات الجديدة',
-          'تجويد ممتاز',
-          'التزام بمواعيد الجلسات'
-        ],
-        weaknesses: [
-          'صعوبة في مراجعة السور الطويلة',
-          'بحاجة إلى تحسين في مخارج الحروف'
-        ]
-      };
-
-      // Check if we have saved strengths and weaknesses in localStorage
-      const strengthsWeaknessesKey = `student_${id}_strengths_weaknesses`;
-      const savedStrengthsWeaknesses = localStorage.getItem(strengthsWeaknessesKey);
-
-      if (savedStrengthsWeaknesses) {
-        try {
-          const parsedData = JSON.parse(savedStrengthsWeaknesses);
-          console.log("Found saved strengths and weaknesses:", parsedData);
-          setStrengthsWeaknesses(parsedData);
-        } catch (error) {
-          console.error("Error parsing saved strengths and weaknesses:", error);
-          setStrengthsWeaknesses(defaultStrengthsWeaknesses);
-        }
-      } else {
-        setStrengthsWeaknesses(defaultStrengthsWeaknesses);
-      }
-
-      // استرجاع الملاحظات من localStorage
-      const notesKey = `student_${id}_notes`;
-      const savedNotes = localStorage.getItem(notesKey);
-
-      if (savedNotes) {
-        setNotes(JSON.parse(savedNotes));
-      } else {
-        // إذا لم تكن هناك ملاحظات محفوظة، استخدم قائمة فارغة
-        setNotes([]);
-        localStorage.setItem(notesKey, JSON.stringify([]));
-      }
-
-      setLoading(false);
     };
 
     fetchData();
-  }, [id]);
+    return () => { active = false; };
+  }, [id, navigate]);
 
   if (loading) {
     return (
@@ -671,7 +487,7 @@ const StudentDetails = ({ isEditMode = false }) => {
             <Row>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-calendar-date me-1 text-primary"></i>
                     التاريخ
                   </Form.Label>
@@ -687,7 +503,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-clock me-1 text-primary"></i>
                     الوقت
                   </Form.Label>
@@ -703,7 +519,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-hourglass-split me-1 text-primary"></i>
                     المدة (دقيقة)
                   </Form.Label>
@@ -721,7 +537,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-book me-1 text-primary"></i>
                     عدد الآيات
                   </Form.Label>
@@ -738,7 +554,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-star me-1 text-warning"></i>
                     التقييم
                   </Form.Label>
@@ -759,7 +575,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-check-circle me-1 text-success"></i>
                     الحالة
                   </Form.Label>
@@ -778,7 +594,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               </Col>
               <Col md={12}>
                 <Form.Group className="mb-3">
-                  <Form.Label className="text-dark fw-medium">
+                  <Form.Label className="text-body fw-medium">
                     <i className="bi bi-chat-square-text me-1 text-primary"></i>
                     ملاحظات
                   </Form.Label>
@@ -805,7 +621,7 @@ const StudentDetails = ({ isEditMode = false }) => {
                       onChange={handleSessionFormChange}
                       className="me-2"
                     />
-                    <Form.Label htmlFor="isWeekly" className="text-dark fw-medium mb-0">
+                    <Form.Label htmlFor="isWeekly" className="text-body fw-medium mb-0">
                       <i className="bi bi-calendar-week me-1 text-primary"></i>
                       جلسة أسبوعية ثابتة
                     </Form.Label>
@@ -836,7 +652,7 @@ const StudentDetails = ({ isEditMode = false }) => {
 };
 
 // Student Overview Component
-const StudentOverview = ({ student, progressData, attendanceData, strengthsWeaknesses, onEditStrengthsWeaknesses, onUpdateAttendance }) => {
+const StudentOverview = ({ student, attendanceData, strengthsWeaknesses, onEditStrengthsWeaknesses, onUpdateAttendance }) => {
   return (
     <Row className="g-4">
       <Col lg={4}>
@@ -862,7 +678,7 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                     <i className="bi bi-person-badge me-2"></i>
                     العمر:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">
+                  <div className="info-value ms-2 text-body fw-bold">
                     {student.age ? (
                       <span className="badge bg-secondary">
                         {student.age} سنة
@@ -877,7 +693,7 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                     <i className="bi bi-mortarboard me-2"></i>
                     المستوى:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">
+                  <div className="info-value ms-2 text-body fw-bold">
                     {student.level ? (
                       <span className="badge bg-info text-dark">
                         {student.level}
@@ -919,28 +735,28 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                     <i className="bi bi-telephone me-2"></i>
                     رقم الهاتف:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">{student.phone}</div>
+                  <div className="info-value ms-2 text-body fw-bold">{student.phone}</div>
                 </div>
                 <div className="d-flex mb-3 align-items-center">
                   <div className="info-label text-primary fw-bold" style={{ minWidth: '120px' }}>
                     <i className="bi bi-calendar-check me-2"></i>
                     تاريخ الانضمام:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">{student.joinDate}</div>
+                  <div className="info-value ms-2 text-body fw-bold">{student.joinDate}</div>
                 </div>
                 <div className="d-flex mb-3 align-items-center">
                   <div className="info-label text-primary fw-bold" style={{ minWidth: '120px' }}>
                     <i className="bi bi-calendar-event me-2"></i>
                     آخر جلسة:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">{student.lastSession}</div>
+                  <div className="info-value ms-2 text-body fw-bold">{student.lastSession}</div>
                 </div>
                 <div className="d-flex mb-3 align-items-center">
                   <div className="info-label text-primary fw-bold" style={{ minWidth: '120px' }}>
                     <i className="bi bi-calendar-date me-2"></i>
                     الجلسة القادمة:
                   </div>
-                  <div className="info-value ms-2 text-dark fw-bold">{student.nextSession}</div>
+                  <div className="info-value ms-2 text-body fw-bold">{student.nextSession}</div>
                 </div>
                 <div className="d-flex mb-3 align-items-center">
                   <div className="info-label text-primary fw-bold" style={{ minWidth: '120px' }}>
@@ -958,7 +774,7 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                         aria-valuemax="100"
                       ></div>
                     </div>
-                    <span className="ms-2 text-dark fw-bold">{student.progress}%</span>
+                    <span className="ms-2 text-body fw-bold">{student.progress}%</span>
                     <span
                       className="ms-2 text-primary custom-tooltip"
                       data-tooltip="عرض تفاصيل التقدم"
@@ -1025,7 +841,7 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                         >
                           <i className="bi bi-plus"></i>
                         </motion.span>
-                        <span className="text-dark fw-medium">{strength}</span>
+                        <span className="text-body fw-medium">{strength}</span>
                       </motion.li>
                     ))}
                   </ul>
@@ -1057,7 +873,7 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                         >
                           <i className="bi bi-dash"></i>
                         </motion.span>
-                        <span className="text-dark fw-medium">{weakness}</span>
+                        <span className="text-body fw-medium">{weakness}</span>
                       </motion.li>
                     ))}
                   </ul>
@@ -1141,11 +957,11 @@ const StudentOverview = ({ student, progressData, attendanceData, strengthsWeakn
                     <div className="d-flex justify-content-center mt-3">
                       <div className="me-4 d-flex align-items-center">
                         <div className="color-box bg-success me-2" style={{ width: 15, height: 15 }}></div>
-                        <span className="text-dark fw-medium">حضور ({attendanceData[0].value})</span>
+                        <span className="text-body fw-medium">حضور ({attendanceData[0].value})</span>
                       </div>
                       <div className="d-flex align-items-center">
                         <div className="color-box bg-danger me-2" style={{ width: 15, height: 15 }}></div>
-                        <span className="text-dark fw-medium">غياب ({attendanceData[1].value})</span>
+                        <span className="text-body fw-medium">غياب ({attendanceData[1].value})</span>
                       </div>
                     </div>
 
@@ -1238,7 +1054,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.1 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">الاسم</Form.Label>
+                    <Form.Label className="text-body fw-medium">الاسم</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Control
                         type="text"
@@ -1261,7 +1077,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.2 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">العمر</Form.Label>
+                    <Form.Label className="text-body fw-medium">العمر</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Control
                         type="number"
@@ -1285,7 +1101,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.3 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">رقم الهاتف</Form.Label>
+                    <Form.Label className="text-body fw-medium">رقم الهاتف</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Control
                         type="text"
@@ -1308,7 +1124,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.6 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">المستوى</Form.Label>
+                    <Form.Label className="text-body fw-medium">المستوى</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Select
                         name="level"
@@ -1333,7 +1149,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.5 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">عدد الأجزاء المحفوظة</Form.Label>
+                    <Form.Label className="text-body fw-medium">عدد الأجزاء المحفوظة</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Control
                         type="number"
@@ -1374,7 +1190,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.6 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="text-body fw-medium">
                       <i className="bi bi-calendar-check me-1 text-primary"></i>
                       تاريخ الانضمام
                     </Form.Label>
@@ -1399,7 +1215,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.7 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="text-body fw-medium">
                       <i className="bi bi-calendar-event me-1 text-primary"></i>
                       آخر جلسة
                     </Form.Label>
@@ -1424,7 +1240,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.8 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-dark fw-medium">
+                    <Form.Label className="text-body fw-medium">
                       <i className="bi bi-calendar-date me-1 text-primary"></i>
                       الجلسة القادمة
                     </Form.Label>

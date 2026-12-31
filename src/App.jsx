@@ -11,25 +11,26 @@ import './styles/main.css';
 import './styles/tooltips.css';
 
 // Import i18n
-import './i18n';
+import i18n from './i18n';
 
 function App() {
   useEffect(() => {
-    // Set the document direction based on the language
-    const handleLanguageChange = () => {
-      const lang = localStorage.getItem('i18nextLng') || 'ar';
+    // Set the document direction, language, and title based on active i18n language
+    const handleLanguageChange = (lng) => {
+      const lang = (typeof lng === 'string' ? lng : i18n.resolvedLanguage || i18n.language || 'ar').split('-')[0];
       document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
       document.documentElement.lang = lang;
+      document.title = i18n.t('app.title');
     };
 
     // Initial setup
-    handleLanguageChange();
+    handleLanguageChange(i18n.resolvedLanguage || i18n.language || 'ar');
 
-    // Listen for language changes
-    window.addEventListener('languagechange', handleLanguageChange);
+    // Listen for i18next language changes
+    i18n.on('languageChanged', handleLanguageChange);
 
     return () => {
-      window.removeEventListener('languagechange', handleLanguageChange);
+      i18n.off('languageChanged', handleLanguageChange);
     };
   }, []);
 

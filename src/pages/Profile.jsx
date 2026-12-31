@@ -1,32 +1,38 @@
 import { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Badge, ListGroup, Button } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
+import { getUserProfile } from '../services/firestoreService';
 
 const Profile = () => {
-  const { t } = useTranslation();
   const { user } = useSelector((state) => state.auth);
   const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Fetch user data from localStorage
-    const fetchUserData = () => {
+    let active = true;
+    const fetchUserData = async () => {
       setLoading(true);
-      const savedUsers = localStorage.getItem('users');
-      if (savedUsers && user) {
-        const users = JSON.parse(savedUsers);
-        const currentUser = users.find(u => u.id === user.id);
-        if (currentUser) {
-          setUserData(currentUser);
+      try {
+        if (user?.id) {
+          const remoteProfile = await getUserProfile(user.id);
+          if (active) {
+            setUserData(remoteProfile || user);
+          }
         }
+      } catch (error) {
+        console.error('Error fetching profile from Firestore:', error);
+        if (active && user) {
+          setUserData(user);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     };
 
     fetchUserData();
+    return () => { active = false; };
   }, [user]);
 
   if (loading) {
@@ -294,15 +300,23 @@ const Profile = () => {
               <ListGroup variant="flush">
                 <ListGroup.Item>
                   <span className="text-muted me-2">تاريخ الإنشاء:</span>
-                  {new Date(userData.createdAt).toLocaleString()}
+                  {userData.createdAt && !Number.isNaN(new Date(userData.createdAt).getTime())
+                    ? new Date(userData.createdAt).toLocaleString()
+                    : (userData.lastLogin && !Number.isNaN(new Date(userData.lastLogin).getTime())
+                      ? new Date(userData.lastLogin).toLocaleString()
+                      : 'غير محدد')}
                 </ListGroup.Item>
                 <ListGroup.Item>
                   <span className="text-muted me-2">آخر تحديث:</span>
-                  {userData.updatedAt ? new Date(userData.updatedAt).toLocaleString() : 'لا يوجد'}
+                  {userData.updatedAt && !Number.isNaN(new Date(userData.updatedAt).getTime())
+                    ? new Date(userData.updatedAt).toLocaleString()
+                    : 'لا يوجد'}
                 </ListGroup.Item>
                 <ListGroup.Item>
                   <span className="text-muted me-2">آخر تسجيل دخول:</span>
-                  {userData.lastLogin ? new Date(userData.lastLogin).toLocaleString() : 'لا يوجد'}
+                  {userData.lastLogin && !Number.isNaN(new Date(userData.lastLogin).getTime())
+                    ? new Date(userData.lastLogin).toLocaleString()
+                    : 'لا يوجد'}
                 </ListGroup.Item>
               </ListGroup>
             </Card>

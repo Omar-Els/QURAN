@@ -1,35 +1,15 @@
 import { useState, useEffect } from 'react';
 import { Outlet, useLocation, Link } from 'react-router-dom';
-import { useSelector } from 'react-redux';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import Navbar from '../Navbar';
 import FixedButtons from '../FixedButtons';
-import { ParticleEffect } from '../animations/AnimationUtils';
 
 const MainLayout = () => {
-  const { isAuthenticated } = useSelector((state) => state.auth);
   const location = useLocation();
-  const [isMobile, setIsMobile] = useState(false);
   const [pageLoaded, setPageLoaded] = useState(false);
-
-  // Check if screen is mobile
-  useEffect(() => {
-    const checkIfMobile = () => {
-      setIsMobile(window.innerWidth < 992);
-    };
-
-    // Initial check
-    checkIfMobile();
-
-    // Add event listener for window resize
-    window.addEventListener('resize', checkIfMobile);
-
-    // Cleanup
-    return () => window.removeEventListener('resize', checkIfMobile);
-  }, []);
 
   // Set page as loaded immediately
   useEffect(() => {

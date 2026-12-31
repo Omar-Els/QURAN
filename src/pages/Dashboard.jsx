@@ -12,12 +12,11 @@ import {
   ParticleEffect,
   FloatingElement
 } from '../components/animations/AnimationUtils';
+import { getStudents, getSessions, getReviews } from '../services/firestoreService';
 
 const Dashboard = () => {
   const { t } = useTranslation();
   const { user } = useSelector((state) => state.auth);
-  const { students } = useSelector((state) => state.students);
-  const { sessions } = useSelector((state) => state.schedule);
 
   const [stats, setStats] = useState({
     totalStudents: 0,
@@ -31,168 +30,146 @@ const Dashboard = () => {
   });
 
   const [recentActivity, setRecentActivity] = useState([]);
-
   const [todaySessions, setTodaySessions] = useState([]);
 
   // دالة لتحديث الوقت الحي
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
-    // تحديث الوقت كل ثانية
     const timer = setInterval(() => {
       setCurrentTime(new Date());
     }, 1000);
-
-    // تنظيف المؤقت عند إزالة المكون
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    // استرجاع بيانات الطلاب من localStorage
-    const savedStudents = localStorage.getItem('students');
-    const students = savedStudents ? JSON.parse(savedStudents) : [];
+    let active = true;
 
-    // إنشاء جلسات افتراضية بناءً على بيانات الطلاب الحقيقية
-    const sessions = [];
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    const loadDashboardData = async () => {
+      try {
+        const [students, savedSessions, reviews] = await Promise.all([
+          getStudents(),
+          getSessions(),
+          getReviews(),
+        ]);
 
-    // إنشاء جلسات لليوم الحالي والأيام القادمة
-    students.forEach((student, index) => {
-      // جلسة اليوم
-      if (index % 2 === 0) { // نصف الطلاب لديهم جلسات اليوم
-        const sessionHour = 9 + index; // جلسات من الساعة 9 صباحاً
-        sessions.push({
-          id: `today-${student.id}`,
-          student: student,
-          date: `${todayStr}T${sessionHour.toString().padStart(2, '0')}:00:00`,
-          status: 'upcoming',
-          time: `${sessionHour}:00 ${sessionHour < 12 ? 'AM' : 'PM'}`
+        if (!active) return;
+
+        const today = new Date();
+        const todayStr = today.toISOString().split('T')[0];
+
+        // Resolve student objects onto saved Firestore sessions
+        const normalizedSessions = savedSessions.map((s) => {
+          const studentObj =
+            students.find((st) => String(st.id) === String(s.studentId || s.student?.id)) ||
+            s.student || { id: s.studentId || '', name: 'طالب' };
+          const sessionDate = new Date(s.date);
+          return {
+            ...s,
+            student: studentObj,
+            time:
+              s.time ||
+              (!Number.isNaN(sessionDate.getTime())
+                ? sessionDate.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+                : '-'),
+          };
         });
+
+        const todaySessionsList = normalizedSessions.filter(
+          (s) => typeof s.date === 'string' && s.date.startsWith(todayStr)
+        );
+        setTodaySessions(todaySessionsList);
+
+        // Build real recent activity feed from Firestore data
+        const activities = [];
+
+        students.slice(0, 5).forEach((student) => {
+          activities.push({
+            id: `student-${student.id}`,
+            type: 'student',
+            date: student.createdAt || new Date().toISOString(),
+            description: `تمت إضافة طالب جديد: ${student.name}`,
+          });
+        });
+
+        normalizedSessions.slice(0, 5).forEach((session) => {
+          activities.push({
+            id: `session-${session.id}`,
+            type: 'session',
+            date: session.date || new Date().toISOString(),
+            description:
+              session.status === 'completed'
+                ? `اكتملت جلسة مع ${session.student.name}`
+                : `جلسة مجدولة مع ${session.student.name}`,
+          });
+        });
+
+        reviews.slice(0, 5).forEach((review) => {
+          activities.push({
+            id: `review-${review.id}`,
+            type: 'review',
+            date: review.date || new Date().toISOString(),
+            description: `تمت مراجعة سورة ${review.surahName || review.surah?.name || ''} (الآيات ${review.fromVerse}-${review.toVerse})`,
+          });
+        });
+
+        activities.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        const todaySessionsCount = todaySessionsList.filter((s) => s.status === 'upcoming').length;
+        const upcomingSessionsCount = normalizedSessions.filter(
+          (s) => !(typeof s.date === 'string' && s.date.startsWith(todayStr)) && s.status === 'upcoming'
+        ).length;
+        const completedSessionsCount = normalizedSessions.filter((s) => s.status === 'completed').length;
+
+        const totalQuranParts = students.reduce((total, student) => {
+          return total + (Number(student.memorizedParts) || 0);
+        }, 0);
+
+        let totalAge = 0;
+        let studentsWithAge = 0;
+        students.forEach((student) => {
+          if (student.age) {
+            totalAge += parseInt(student.age, 10);
+            studentsWithAge++;
+          }
+        });
+        const averageAge = studentsWithAge > 0 ? Math.round(totalAge / studentsWithAge) : 0;
+
+        const totalPossibleParts = students.length * 30;
+        const studentsProgress =
+          totalPossibleParts > 0 ? Math.round((totalQuranParts / totalPossibleParts) * 100) : 0;
+
+        const activeStudentIds = new Set();
+        const now = new Date();
+        const oneWeekFromNow = new Date();
+        oneWeekFromNow.setDate(now.getDate() + 7);
+        normalizedSessions.forEach((session) => {
+          const sessionDate = new Date(session.date);
+          if (sessionDate >= now && sessionDate <= oneWeekFromNow && session.student?.id) {
+            activeStudentIds.add(session.student.id);
+          }
+        });
+
+        setStats({
+          totalStudents: students.length,
+          todaySessions: todaySessionsCount,
+          upcomingSessions: upcomingSessionsCount,
+          completedSessions: completedSessionsCount,
+          totalQuranParts,
+          averageAge,
+          studentsProgress,
+          activeStudents: activeStudentIds.size || students.length,
+        });
+
+        setRecentActivity(activities.slice(0, 8));
+      } catch (error) {
+        console.error('Error loading dashboard data from Firestore:', error);
       }
+    };
 
-      // جلسة الأسبوع القادم
-      const nextWeek = new Date();
-      nextWeek.setDate(today.getDate() + 7);
-      const nextWeekStr = nextWeek.toISOString().split('T')[0];
-
-      sessions.push({
-        id: `next-${student.id}`,
-        student: student,
-        date: `${nextWeekStr}T${(10 + index % 8).toString().padStart(2, '0')}:00:00`,
-        status: 'upcoming',
-        time: `${10 + index % 8}:00 ${(10 + index % 8) < 12 ? 'AM' : 'PM'}`
-      });
-    });
-
-    // حفظ جلسات اليوم
-    const todaySessionsList = sessions.filter(s => s.date.startsWith(todayStr));
-    setTodaySessions(todaySessionsList);
-
-    // إنشاء أنشطة حديثة بناءً على بيانات الطلاب الحقيقية
-    const activities = [];
-
-    // أنشطة الجلسات المكتملة
-    const yesterday = new Date();
-    yesterday.setDate(today.getDate() - 1);
-    const yesterdayStr = yesterday.toISOString().split('T')[0];
-
-    students.slice(0, 3).forEach((student, index) => {
-      activities.push({
-        id: `session-${index}`,
-        type: 'session',
-        date: `${yesterdayStr}T${(13 + index).toString().padStart(2, '0')}:00:00`,
-        description: `اكتملت جلسة مع ${student.name}`
-      });
-    });
-
-    // أنشطة إضافة طلاب جدد
-    students.slice(0, 2).forEach((student, index) => {
-      const daysAgo = new Date();
-      daysAgo.setDate(today.getDate() - (index + 2));
-      const daysAgoStr = daysAgo.toISOString().split('T')[0];
-
-      activities.push({
-        id: `student-${index}`,
-        type: 'student',
-        date: `${daysAgoStr}T${(10 + index).toString().padStart(2, '0')}:00:00`,
-        description: `تمت إضافة طالب جديد: ${student.name}`
-      });
-    });
-
-    // أنشطة المراجعة
-    activities.push({
-      id: 'review-1',
-      type: 'review',
-      date: `${yesterdayStr}T08:45:00`,
-      description: 'تمت مراجعة سورة البقرة (الآيات 1-20)'
-    });
-
-    // ترتيب الأنشطة حسب التاريخ (الأحدث أولاً)
-    activities.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-    // حساب الإحصائيات
-    const todaySessionsCount = sessions.filter(s =>
-      s.date.startsWith(todayStr) && s.status === 'upcoming'
-    ).length;
-
-    const upcomingSessions = sessions.filter(s =>
-      !s.date.startsWith(todayStr) && s.status === 'upcoming'
-    ).length;
-
-    // حساب إجمالي أجزاء القرآن المحفوظة
-    const totalQuranParts = students.reduce((total, student) => {
-      return total + (student.memorizedParts || 0);
-    }, 0);
-
-    // حساب متوسط العمر
-    let totalAge = 0;
-    let studentsWithAge = 0;
-    students.forEach(student => {
-      if (student.age) {
-        totalAge += parseInt(student.age);
-        studentsWithAge++;
-      }
-    });
-    const averageAge = studentsWithAge > 0 ? Math.round(totalAge / studentsWithAge) : 0;
-
-    // حساب نسبة تقدم الطلاب (افتراضي: 30 جزء في القرآن)
-    const totalPossibleParts = students.length * 30;
-    const studentsProgress = totalPossibleParts > 0
-      ? Math.round((totalQuranParts / totalPossibleParts) * 100)
-      : 0;
-
-    // حساب الطلاب النشطين (الذين لديهم جلسات في الأسبوع الحالي)
-    const activeStudentIds = new Set();
-    sessions.forEach(session => {
-      const sessionDate = new Date(session.date);
-      const now = new Date();
-      const oneWeekFromNow = new Date();
-      oneWeekFromNow.setDate(now.getDate() + 7);
-
-      if (sessionDate >= now && sessionDate <= oneWeekFromNow) {
-        activeStudentIds.add(session.student.id);
-      }
-    });
-
-    setStats({
-      totalStudents: students.length,
-      todaySessions: todaySessionsCount,
-      upcomingSessions: upcomingSessions,
-      completedSessions: Math.min(3, students.length), // افتراضي، لكن لا يتجاوز عدد الطلاب
-      totalQuranParts,
-      averageAge,
-      studentsProgress,
-      activeStudents: activeStudentIds.size,
-    });
-
-    setRecentActivity(activities);
+    loadDashboardData();
+    return () => { active = false; };
   }, []);
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.5 } },
-  };
 
   return (
     <Container fluid>
@@ -299,15 +276,9 @@ const Dashboard = () => {
                     className="text-start"
                     whileHover={{ y: -2 }}
                   >
-                    <motion.h6
-                      className="mb-0 fw-bold"
-                      animate={{
-                        color: ['#ffffff', '#ffeb3b', '#ffffff'],
-                        transition: { duration: 3, repeat: Infinity }
-                      }}
-                    >
+                    <h6 className="mb-0 fw-bold text-body">
                       {user.name}
-                    </motion.h6>
+                    </h6>
                     <motion.small
                       className="text-success"
                       whileHover={{ fontWeight: 'bold' }}
@@ -424,7 +395,7 @@ const Dashboard = () => {
         {/* Advanced Stats Section */}
         <FadeInUp delay={0.5}>
           <Card className="dashboard-card shadow mb-5">
-            <Card.Header className="bg-white">
+            <Card.Header className="bg-body-tertiary">
               <GradientText element="h5" className="mb-0">
                 <i className="bi bi-graph-up me-2"></i>
                 إحصائيات متقدمة
@@ -555,7 +526,7 @@ const Dashboard = () => {
         {/* Quick Links Section */}
         <FadeInUp delay={0.6}>
           <Card className="dashboard-card shadow mb-5">
-            <Card.Header className="bg-white">
+            <Card.Header className="bg-body-tertiary">
               <GradientText element="h5" className="mb-0">
                 <i className="bi bi-link-45deg me-2"></i>
                 روابط سريعة
@@ -655,7 +626,7 @@ const Dashboard = () => {
           <Col lg={7}>
             <FadeInUp delay={0.7}>
               <Card className="dashboard-card shadow">
-                <Card.Header className="bg-white">
+                <Card.Header className="bg-body-tertiary">
                   <GradientText element="h5" className="mb-0">
                     {t('dashboard.recentActivity')}
                   </GradientText>
@@ -732,7 +703,7 @@ const Dashboard = () => {
           <Col lg={5}>
             <FadeInUp delay={0.6}>
               <Card className="dashboard-card shadow">
-                <Card.Header className="bg-white">
+                <Card.Header className="bg-body-tertiary">
                   <GradientText element="h5" className="mb-0">
                     {t('dashboard.todaySessions')}
                   </GradientText>
@@ -803,7 +774,7 @@ const Dashboard = () => {
                                   }
                                 }}
                               >
-                                <Link to={`/students/${session.student.id}`} className="text-decoration-none text-dark">
+                                <Link to={`/students/${session.student.id}`} className="text-decoration-none text-body">
                                   {session.student.name}
                                 </Link>
                               </motion.span>

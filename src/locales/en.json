@@ -10,7 +10,14 @@
     "schedule": "Schedule",
     "review": "Review",
     "competitions": "Competitions",
-    "settings": "Settings"
+    "settings": "Settings",
+    "notifications": "Notifications",
+    "contact": "Contact Us",
+    "profile": "Profile"
+  },
+  "theme": {
+    "darkMode": "Dark Mode",
+    "lightMode": "Light Mode"
   },
   "auth": {
     "login": "Login",
@@ -27,7 +34,9 @@
     "rememberMe": "Remember Me",
     "loginRequired": "Login Required",
     "loginRequiredMessage": "Please login or register to access this page",
-    "invalidCredentials": "Invalid email or password"
+    "invalidCredentials": "Invalid email or password",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?"
   },
   "dashboard": {
     "welcome": "Welcome to Quran Memorization System",

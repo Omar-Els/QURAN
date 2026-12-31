@@ -55,7 +55,7 @@ export const StudentSessions = ({ sessions, onAddSession }) => {
           </motion.p>
           <div className="sessions-table" style={{ maxHeight: '500px', overflowY: 'auto' }}>
             <Table responsive hover>
-              <thead className="bg-light">
+              <thead className="bg-body-tertiary">
                 <motion.tr
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -85,7 +85,7 @@ export const StudentSessions = ({ sessions, onAddSession }) => {
                       التقييم
                     </div>
                   </th>
-                  <th className="text-dark fw-bold border-start">
+                  <th className="text-body fw-bold border-start">
                     <div className="d-flex align-items-center">
                       <i className="bi bi-check-circle me-2"></i>
                       الحالة
@@ -189,7 +189,7 @@ export const StudentSessions = ({ sessions, onAddSession }) => {
                           {session.notes ? (
                             <div className="d-flex align-items-start">
                               <i className="bi bi-chat-square-text-fill me-2 text-primary mt-1"></i>
-                              <span className="text-dark fw-bold" style={{ fontSize: '0.95rem' }}>
+                              <span className="text-body fw-bold" style={{ fontSize: '0.95rem' }}>
                                 {session.notes}
                               </span>
                             </div>
@@ -226,7 +226,7 @@ export const StudentSessions = ({ sessions, onAddSession }) => {
                         ></motion.i>
                       </motion.div>
                       <motion.p
-                        className="mt-3 text-dark fw-bold"
+                        className="mt-3 text-body fw-bold"
                         initial={{ y: 20, opacity: 0 }}
                         animate={{ y: 0, opacity: 1 }}
                         transition={{ duration: 0.5, delay: 0.4 }}
@@ -264,33 +264,34 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
   const totalVerses = totalMemorized + totalRemaining;
   const overallPercentage = Math.round((totalMemorized / totalVerses) * 100) || 0;
 
-  // تحديث نسبة التقدم في بيانات الطالب إذا كانت مختلفة
+  // تحديث نسبة التقدم في بيانات الطالب فقط عند تسجيل آيات محفوظة في جدول السور
   React.useEffect(() => {
-    if (student && student.progress !== overallPercentage) {
+    if (student && totalMemorized > 0 && student.progress !== overallPercentage) {
       onUpdateProgress(overallPercentage);
     }
-  }, [overallPercentage, student, onUpdateProgress]);
+  }, [overallPercentage, totalMemorized, student, onUpdateProgress]);
 
-  // تحديث بيانات السور عند تغيير عدد الآيات المحفوظة
+  // تحديث بيانات السور عند تغيير عدد الآيات المحفوظة وحفظها في Firestore
   const handleMemorizedChange = (index, value) => {
-    const newValue = parseInt(value) || 0;
+    const newValue = parseInt(value, 10) || 0;
     const updatedSurahData = [...surahData];
     const surah = updatedSurahData[index];
-    const totalVerses = surah.memorized + surah.remaining;
+    const surahTotalVerses = surah.memorized + surah.remaining;
 
-    // تحديث عدد الآيات المحفوظة
     updatedSurahData[index] = {
       ...surah,
       memorized: newValue,
-      remaining: totalVerses - newValue,
-      percentage: Math.round((newValue / totalVerses) * 100)
+      remaining: Math.max(0, surahTotalVerses - newValue),
+      percentage: surahTotalVerses > 0 ? Math.round((newValue / surahTotalVerses) * 100) : 0
     };
 
     setSurahData(updatedSurahData);
 
-    // حفظ البيانات في localStorage
-    const surahKey = `student_${student.id}_surah`;
-    localStorage.setItem(surahKey, JSON.stringify(updatedSurahData));
+    import('../../services/firestoreService').then(({ saveStudentDetails }) => {
+      saveStudentDetails(student.id, { surahData: updatedSurahData }).catch((err) =>
+        console.error('Error saving surah progress to Firestore:', err)
+      );
+    });
   };
 
   return (
@@ -334,7 +335,7 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
                       <i className="bi bi-check-circle-fill fs-1"></i>
                     </motion.div>
                     <h3 className="text-success fw-bold">{totalMemorized}</h3>
-                    <p className="text-dark fw-medium mb-0">آية محفوظة</p>
+                    <p className="text-body fw-medium mb-0">آية محفوظة</p>
                   </motion.div>
                 </Col>
 
@@ -357,7 +358,7 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
                       <i className="bi bi-hourglass-split fs-1"></i>
                     </motion.div>
                     <h3 className="fw-bold" style={{ color: "#ff9800" }}>{totalRemaining}</h3>
-                    <p className="text-dark fw-medium mb-0">آية متبقية</p>
+                    <p className="text-body fw-medium mb-0">آية متبقية</p>
                   </motion.div>
                 </Col>
 
@@ -379,7 +380,7 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
                       <i className="bi bi-percent fs-1"></i>
                     </motion.div>
                     <h3 className="text-primary fw-bold">{overallPercentage}%</h3>
-                    <p className="text-dark fw-medium mb-0">نسبة الإنجاز</p>
+                    <p className="text-body fw-medium mb-0">نسبة الإنجاز</p>
                   </motion.div>
                 </Col>
               </Row>
@@ -495,7 +496,7 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
                 يوضح الجدول التالي تفاصيل حفظ الطالب لكل سورة، مع عدد الآيات المحفوظة والمتبقية ونسبة الإنجاز
               </motion.p>
               <Table responsive hover className="border">
-                <thead className="bg-light">
+                <thead className="bg-body-tertiary">
                   <motion.tr
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -519,7 +520,7 @@ export const StudentProgress = ({ progressData, surahData: initialSurahData, stu
                         الآيات المتبقية
                       </div>
                     </th>
-                    <th className="text-dark fw-bold border-start">
+                    <th className="text-body fw-bold border-start">
                       <div className="d-flex align-items-center">
                         <i className="bi bi-percent me-2"></i>
                         نسبة الحفظ
@@ -664,7 +665,7 @@ export const StudentNotes = ({ notes }) => {
                     <i className="bi bi-calendar-event me-2"></i>
                     {note.date}
                   </div>
-                  <div className="note-content p-3 border rounded bg-light text-dark fw-medium">
+                  <div className="note-content p-3 border rounded bg-body-tertiary text-body fw-medium">
                     {note.note}
                   </div>
                 </motion.div>

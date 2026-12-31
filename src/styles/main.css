@@ -1,21 +1,24 @@
 /* Main Styles for Quran Memorization System */
 
-:root {
+:root,
+[data-bs-theme="light"] {
   --primary-color: #1e7b3a;
   --primary-dark: #155d2d;
   --primary-light: #2a9949;
   --secondary-color: #1a1a1a;
   --accent-color: #4caf50;
-  --text-color: #f0f0f0;
-  --text-light: #a0a0a0;
-  --border-color: #333333;
-  --success-color: #4caf50;
-  --danger-color: #f44336;
-  --warning-color: #ff9800;
-  --info-color: #2196f3;
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.2);
-  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 8px 16px rgba(0, 0, 0, 0.4);
+  --bg-color: #f4f7f5;
+  --surface-color: #ffffff;
+  --text-color: #212529;
+  --text-light: #6c757d;
+  --border-color: #dee2e6;
+  --success-color: #2e7d32;
+  --danger-color: #dc3545;
+  --warning-color: #ed6c02;
+  --info-color: #0288d1;
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.16);
   --radius-sm: 0.25rem;
   --radius-md: 0.5rem;
   --radius-lg: 1rem;
@@ -27,12 +30,15 @@
 html, body {
   height: 100%;
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 body {
   overflow-x: hidden;
   color: var(--text-color);
-  background-color: transparent;
+  background-color: var(--bg-color);
 }
 
 /* Typography Improvements */
@@ -890,15 +896,52 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Auth Alert Styling */
 .auth-card .alert-danger {
-  background-color: rgba(220, 53, 69, 0.2);
-  color: #fff;
-  border: 1px solid rgba(220, 53, 69, 0.3);
+  background-color: rgba(220, 53, 69, 0.14);
+  color: #842029;
+  border: 1px solid rgba(220, 53, 69, 0.35);
   border-radius: var(--radius-md);
 }
 
 /* Dark mode adjustments for auth pages */
 [data-bs-theme="dark"] .auth-background {
   background: linear-gradient(135deg, #1a472a 0%, #0d2415 100%);
+}
+
+[data-bs-theme="dark"] .auth-card,
+[data-bs-theme="dark"] .auth-card .card-body {
+  background-color: #1e1e1e;
+  color: var(--text-color);
+}
+
+[data-bs-theme="dark"] .auth-card .auth-card-header,
+[data-bs-theme="dark"] .auth-card .form-label,
+[data-bs-theme="dark"] .auth-card .form-check-label,
+[data-bs-theme="dark"] .auth-card .auth-icon,
+[data-bs-theme="dark"] .auth-card .input-group-text {
+  color: var(--text-color);
+}
+
+[data-bs-theme="dark"] .auth-card .form-control {
+  background-color: #2a2a2a;
+  color: var(--text-color);
+  border-color: rgba(76, 175, 80, 0.35);
+}
+
+[data-bs-theme="dark"] .auth-card .form-control::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+[data-bs-theme="dark"] .auth-card .text-muted {
+  color: var(--text-light) !important;
+}
+
+[data-bs-theme="dark"] .auth-card a {
+  color: #81c784 !important;
+}
+
+[data-bs-theme="dark"] .auth-card .alert-danger {
+  background-color: rgba(220, 53, 69, 0.25);
+  color: #f8d7da;
 }
 
 [data-bs-theme="dark"] .auth-footer {
@@ -1119,7 +1162,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 [data-bs-theme="dark"] .profile-card {
-  background-color: var(--primary-dark);
+  background-color: var(--surface-color);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -1249,7 +1292,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .contact-info h6 {
   font-weight: 600;
-  color: #333;
+  color: var(--text-color);
 }
 
 .contact-info p {
@@ -1417,12 +1460,27 @@ h1, h2, h3, h4, h5, h6 {
 /* Dark Mode Adjustments */
 [data-bs-theme="dark"] {
   --secondary-color: #121212;
+  --bg-color: #121212;
+  --surface-color: #1e1e1e;
   --text-color: #f0f0f0;
+  --text-light: #adb5bd;
   --border-color: #333333;
   --primary-color: #2a9949;
   --primary-dark: #1e7b3a;
   --primary-light: #3cb054;
   --accent-color: #4caf50;
+  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+/* Home Hero Quran Illustration Visibility */
+.quran-hero-illustration {
+  filter: invert(27%) sepia(61%) saturate(650%) hue-rotate(96deg) brightness(92%) contrast(95%);
+}
+
+[data-bs-theme="dark"] .quran-hero-illustration {
+  filter: invert(72%) sepia(36%) saturate(620%) hue-rotate(84deg) brightness(102%) contrast(96%);
 }
 
 /* Custom Card Styles */
@@ -1729,7 +1787,7 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 0 0 0.25rem rgba(30, 123, 58, 0.15);
 }
 
-.form-label {
+.form-label:not(.btn) {
   font-weight: 500;
   margin-bottom: 0.5rem;
   color: var(--text-color);
@@ -1753,7 +1811,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .table thead th {
-  background-color: rgba(0, 0, 0, 0.15);
+  background-color: rgba(30, 123, 58, 0.08);
   border-bottom: 2px solid var(--border-color);
   font-weight: 600;
   text-transform: uppercase;
@@ -1761,6 +1819,10 @@ h1, h2, h3, h4, h5, h6 {
   letter-spacing: 0.5px;
   padding: 0.75rem;
   color: var(--text-color);
+}
+
+[data-bs-theme="dark"] .table thead th {
+  background-color: rgba(255, 255, 255, 0.06);
 }
 
 .table tbody td {

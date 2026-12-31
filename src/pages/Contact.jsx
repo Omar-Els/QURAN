@@ -2,8 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Container, Row, Col, Card, Form, Button, Alert } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { useSelector } from 'react-redux';
-import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import {
+  getUserProfile,
+  saveUserProfile,
+  saveContactMessage,
+} from '../services/firestoreService';
 
 // Animations
 const FadeInUp = ({ children, delay = 0 }) => (
@@ -17,7 +21,6 @@ const FadeInUp = ({ children, delay = 0 }) => (
 );
 
 const Contact = () => {
-  const { t } = useTranslation();
   const { user, isAuthenticated } = useSelector((state) => state.auth);
   const [formData, setFormData] = useState({
     name: '',
@@ -37,32 +40,36 @@ const Contact = () => {
   const [alertVariant, setAlertVariant] = useState('success');
   const [alertMessage, setAlertMessage] = useState('');
 
-  // Load user data if authenticated
+  // Load user data from Firestore if authenticated
   useEffect(() => {
-    if (isAuthenticated && user) {
-      setFormData(prevState => ({
-        ...prevState,
-        name: user.name || '',
-        email: user.email || '',
-        phone: user.phone || '',
-      }));
+    let active = true;
+    const loadUserSocials = async () => {
+      if (isAuthenticated && user) {
+        setFormData(prevState => ({
+          ...prevState,
+          name: user.name || '',
+          email: user.email || '',
+          phone: user.phone || '',
+        }));
 
-      // Get social links from localStorage if available
-      const savedUsers = localStorage.getItem('users');
-      if (savedUsers) {
-        const users = JSON.parse(savedUsers);
-        const currentUser = users.find(u => u.id === user.id);
-        if (currentUser) {
-          setSocialLinks({
-            whatsapp: currentUser.whatsapp || '',
-            telegram: currentUser.telegram || '',
-            twitter: currentUser.twitter || '',
-            facebook: currentUser.facebook || '',
-            instagram: currentUser.instagram || '',
-          });
+        try {
+          const currentUser = await getUserProfile(user.id);
+          if (active && currentUser) {
+            setSocialLinks({
+              whatsapp: currentUser.whatsapp || '',
+              telegram: currentUser.telegram || '',
+              twitter: currentUser.twitter || '',
+              facebook: currentUser.facebook || '',
+              instagram: currentUser.instagram || '',
+            });
+          }
+        } catch (error) {
+          console.error('Error loading social links from Firestore:', error);
         }
       }
-    }
+    };
+    loadUserSocials();
+    return () => { active = false; };
   }, [isAuthenticated, user]);
 
   const handleChange = (e) => {
@@ -81,20 +88,10 @@ const Contact = () => {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Save message to localStorage
     try {
-      // Get existing messages or create empty array
-      const savedMessages = localStorage.getItem('contactMessages');
-      let messages = [];
-
-      if (savedMessages) {
-        messages = JSON.parse(savedMessages);
-      }
-
-      // Add new message
       const newMessage = {
         id: Date.now().toString(),
         userId: user?.id || 'guest',
@@ -107,90 +104,62 @@ const Contact = () => {
         read: false,
       };
 
-      messages.push(newMessage);
-      localStorage.setItem('contactMessages', JSON.stringify(messages));
+      await saveContactMessage(newMessage);
 
       // Update social links if user is authenticated
-      if (isAuthenticated && user) {
-        const savedUsers = localStorage.getItem('users');
-        if (savedUsers) {
-          const users = JSON.parse(savedUsers);
-          const updatedUsers = users.map(u => {
-            if (u.id === user.id) {
-              return {
-                ...u,
-                whatsapp: socialLinks.whatsapp || u.whatsapp,
-                telegram: socialLinks.telegram || u.telegram,
-                twitter: socialLinks.twitter || u.twitter,
-                facebook: socialLinks.facebook || u.facebook,
-                instagram: socialLinks.instagram || u.instagram,
-                updatedAt: new Date().toISOString(),
-              };
-            }
-            return u;
-          });
-          localStorage.setItem('users', JSON.stringify(updatedUsers));
-        }
+      if (isAuthenticated && user?.id) {
+        await saveUserProfile(user.id, {
+          whatsapp: socialLinks.whatsapp,
+          telegram: socialLinks.telegram,
+          twitter: socialLinks.twitter,
+          facebook: socialLinks.facebook,
+          instagram: socialLinks.instagram,
+          updatedAt: new Date().toISOString(),
+        });
       }
 
-      // Show success message
       setAlertVariant('success');
-      setAlertMessage('تم إرسال رسالتك بنجاح! سنتواصل معك قريبًا.');
+      setAlertMessage('تم إرسال رسالتك وحفظها في قاعدة البيانات بنجاح! سنتواصل معك قريبًا.');
       setShowAlert(true);
 
-      // Reset form
       setFormData({
         ...formData,
         subject: '',
         message: '',
       });
 
-      // Hide alert after 5 seconds
       setTimeout(() => {
         setShowAlert(false);
       }, 5000);
     } catch (error) {
-      console.error('Error saving message:', error);
+      console.error('Error saving contact message to Firestore:', error);
       setAlertVariant('danger');
       setAlertMessage('حدث خطأ أثناء إرسال الرسالة. يرجى المحاولة مرة أخرى.');
       setShowAlert(true);
     }
   };
 
-  const handleSaveSocialLinks = () => {
-    if (isAuthenticated && user) {
+  const handleSaveSocialLinks = async () => {
+    if (isAuthenticated && user?.id) {
       try {
-        const savedUsers = localStorage.getItem('users');
-        if (savedUsers) {
-          const users = JSON.parse(savedUsers);
-          const updatedUsers = users.map(u => {
-            if (u.id === user.id) {
-              return {
-                ...u,
-                whatsapp: socialLinks.whatsapp,
-                telegram: socialLinks.telegram,
-                twitter: socialLinks.twitter,
-                facebook: socialLinks.facebook,
-                instagram: socialLinks.instagram,
-                updatedAt: new Date().toISOString(),
-              };
-            }
-            return u;
-          });
-          localStorage.setItem('users', JSON.stringify(updatedUsers));
+        await saveUserProfile(user.id, {
+          whatsapp: socialLinks.whatsapp,
+          telegram: socialLinks.telegram,
+          twitter: socialLinks.twitter,
+          facebook: socialLinks.facebook,
+          instagram: socialLinks.instagram,
+          updatedAt: new Date().toISOString(),
+        });
 
-          // Show success message
-          setAlertVariant('success');
-          setAlertMessage('تم حفظ روابط التواصل الاجتماعي بنجاح!');
-          setShowAlert(true);
+        setAlertVariant('success');
+        setAlertMessage('تم حفظ روابط التواصل الاجتماعي بنجاح!');
+        setShowAlert(true);
 
-          // Hide alert after 5 seconds
-          setTimeout(() => {
-            setShowAlert(false);
-          }, 5000);
-        }
+        setTimeout(() => {
+          setShowAlert(false);
+        }, 5000);
       } catch (error) {
-        console.error('Error saving social links:', error);
+        console.error('Error saving social links to Firestore:', error);
         setAlertVariant('danger');
         setAlertMessage('حدث خطأ أثناء حفظ روابط التواصل الاجتماعي. يرجى المحاولة مرة أخرى.');
         setShowAlert(true);
@@ -370,7 +339,6 @@ const Contact = () => {
                           </motion.h6>
                           <motion.p
                             className="text-muted mb-0"
-                            whileHover={{ color: "#333" }}
                           >
                             المملكة العربية السعودية، الرياض
                           </motion.p>
@@ -425,14 +393,14 @@ const Contact = () => {
                             البريد الإلكتروني
                           </motion.h6>
                           <motion.a
-                            href="mailto:info@quran-memorization.com"
+                            href="mailto:info@quran-system.com"
                             className="text-muted mb-0 text-decoration-none"
                             whileHover={{
                               color: "#4CAF50",
                               textDecoration: "underline"
                             }}
                           >
-                            info@quran-memorization.com
+                            info@quran-system.com
                           </motion.a>
                         </div>
                       </motion.div>
