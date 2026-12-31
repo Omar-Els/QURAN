@@ -2031,11 +2031,72 @@ h1, h2, h3, h4, h5, h6 {
 
 [data-bs-theme="dark"] .btn-outline-primary,
 [data-bs-theme="dark"] .btn-outline-success {
-  --bs-btn-color: #D8B963;
-  --bs-btn-border-color: rgba(216, 185, 99, 0.55);
+  --bs-btn-color: #E8CF84;
+  --bs-btn-border-color: rgba(216, 185, 99, 0.65);
   --bs-btn-hover-bg: #2B703D;
   --bs-btn-hover-border-color: #D8B963;
   --bs-btn-hover-color: #FCF9EF;
+  color: #E8CF84 !important;
+  border-color: rgba(216, 185, 99, 0.65) !important;
+}
+
+[data-bs-theme="dark"] .btn-outline-primary:hover,
+[data-bs-theme="dark"] .btn-outline-primary:focus,
+[data-bs-theme="dark"] .btn-outline-success:hover,
+[data-bs-theme="dark"] .btn-outline-success:focus {
+  background-color: #2B703D !important;
+  border-color: #D8B963 !important;
+  color: #FCF9EF !important;
+}
+
+/* Home Hero Organization Badge (high contrast in both Light & Dark modes) */
+.hero-org-badge {
+  background-color: rgba(198, 161, 71, 0.18);
+  color: #143E20;
+  border: 1px solid #C6A147;
+  font-size: 0.92rem;
+}
+
+[data-bs-theme="dark"] .hero-org-badge {
+  background-color: rgba(216, 185, 99, 0.16);
+  color: #F3DF9B;
+  border-color: rgba(216, 185, 99, 0.6);
+}
+
+/* Auth Navbar Links Contrast (override global white .navbar-nav .nav-link) */
+.auth-navbar .nav-link:not(.btn) {
+  color: #143E20 !important;
+  font-weight: 600;
+}
+
+.auth-navbar .nav-link:not(.btn):hover {
+  color: #9B7B2B !important;
+  background-color: rgba(198, 161, 71, 0.14);
+}
+
+.auth-navbar .nav-link.btn-primary {
+  background-color: #194825 !important;
+  border: 1px solid #C6A147 !important;
+  color: #FCF9EF !important;
+  padding: 0.35rem 0.9rem !important;
+}
+
+.auth-navbar .nav-link.btn-primary:hover {
+  background-color: #143E20 !important;
+  border-color: #D8B963 !important;
+  color: #FCF9EF !important;
+}
+
+[data-bs-theme="dark"] .auth-navbar .nav-link:not(.btn) {
+  color: #F6F2E4 !important;
+}
+
+[data-bs-theme="dark"] .auth-navbar .nav-link:not(.btn):hover {
+  color: #E8CF84 !important;
+}
+
+[data-bs-theme="dark"] .auth-navbar .brand-text {
+  color: #E8CF84 !important;
 }
 
 .btn-warning {
