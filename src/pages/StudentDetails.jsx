@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -18,10 +18,10 @@ import {
 import { StudentSessions, StudentProgress, StudentNotes } from '../components/student/StudentComponents';
 import StrengthsWeaknessesEditor from '../components/student/StrengthsWeaknessesEditor';
 import {
-  getStudentById,
-  getTeachers,
+  subscribeStudentById,
+  subscribeTeachers,
   saveStudent,
-  getStudentDetails,
+  subscribeStudentDetails,
   saveStudentDetails,
   saveSession,
 } from '../services/firestoreService';
@@ -43,6 +43,7 @@ const StudentDetails = ({ isEditMode = false }) => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(isEditMode ? 'edit' : 'overview');
   const [editFeedback, setEditFeedback] = useState({ type: '', message: '' });
+  const [editAutoSaveStatus, setEditAutoSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -58,6 +59,22 @@ const StudentDetails = ({ isEditMode = false }) => {
 
   const [imagePreview, setImagePreview] = useState(null);
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
+
+  const editDirtyRef = useRef(false);
+  const autoSaveTimerRef = useRef(null);
+  const savedBadgeTimerRef = useRef(null);
+  const currentStudentRef = useRef(null);
+
+  useEffect(() => {
+    currentStudentRef.current = student;
+  }, [student]);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(autoSaveTimerRef.current);
+      clearTimeout(savedBadgeTimerRef.current);
+    };
+  }, []);
 
   // Mock data for sessions
   const [sessions, setSessions] = useState([]);
@@ -86,6 +103,8 @@ const StudentDetails = ({ isEditMode = false }) => {
   // Handle form input changes
   const handleChange = (e) => {
     const { name, value } = e.target;
+    editDirtyRef.current = true;
+    setEditAutoSaveStatus('idle');
     setFormData((prev) => ({
       ...prev,
       [name]: value,
@@ -98,6 +117,8 @@ const StudentDetails = ({ isEditMode = false }) => {
     const result = await pickPhoneFromContacts();
     if (result.cancelled) return;
     if (result.phone) {
+      editDirtyRef.current = true;
+      setEditAutoSaveStatus('idle');
       setFormData((prev) => ({
         ...prev,
         phone: result.phone,
@@ -121,6 +142,8 @@ const StudentDetails = ({ isEditMode = false }) => {
     setEditFeedback({ type: '', message: '' });
     try {
       const compressed = await compressImageFile(file, { maxDimension: 480, quality: 0.78 });
+      editDirtyRef.current = true;
+      setEditAutoSaveStatus('idle');
       setFormData((prev) => ({
         ...prev,
         profileImage: compressed,
@@ -136,20 +159,21 @@ const StudentDetails = ({ isEditMode = false }) => {
   };
 
   const handleClearImage = () => {
+    editDirtyRef.current = true;
+    setEditAutoSaveStatus('idle');
     setFormData((prev) => ({ ...prev, profileImage: null }));
     setImagePreview(null);
   };
 
-  // Handle form submission
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setEditFeedback({ type: '', message: '' });
+  const persistStudentEdit = useCallback(async ({ silent = false } = {}) => {
+    const baseStudent = currentStudentRef.current;
+    if (!baseStudent || !formData.name.trim()) return;
 
     const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
     const calculatedProgress = Math.round((memorizedParts / 30) * 100);
 
-    let resolvedTeacherId = student?.teacherId || '';
-    let resolvedTeacherName = student?.teacherName || '';
+    let resolvedTeacherId = baseStudent.teacherId || '';
+    let resolvedTeacherName = baseStudent.teacherName || '';
     if (isRealAdmin) {
       resolvedTeacherId = formData.teacherId || '';
       const matched = teachers.find((tr) => String(tr.id) === String(resolvedTeacherId));
@@ -157,7 +181,7 @@ const StudentDetails = ({ isEditMode = false }) => {
     }
 
     const updatedStudent = {
-      ...student,
+      ...baseStudent,
       id: String(id),
       name: formData.name.trim(),
       phone: cleanPhoneNumber(formData.phone),
@@ -174,26 +198,50 @@ const StudentDetails = ({ isEditMode = false }) => {
       updatedAt: new Date().toISOString(),
     };
 
+    editDirtyRef.current = false;
+    setEditAutoSaveStatus('saving');
     try {
       await saveStudent(updatedStudent);
-      setStudent(updatedStudent);
-      setShowSaveSuccess(true);
+      setEditAutoSaveStatus('saved');
+      clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = setTimeout(() => setEditAutoSaveStatus('idle'), 2500);
 
-      setTimeout(() => {
-        setShowSaveSuccess(false);
-        if (isEditMode) {
-          navigate(`/students/${id}`);
-        } else {
-          setActiveTab('overview');
-        }
-      }, 1500);
+      if (!silent) {
+        setShowSaveSuccess(true);
+        setTimeout(() => {
+          setShowSaveSuccess(false);
+        }, 2000);
+      }
     } catch (error) {
       console.error('Error saving student details to Firestore:', error);
-      setEditFeedback({
-        type: 'danger',
-        message: 'حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات.',
-      });
+      editDirtyRef.current = true;
+      setEditAutoSaveStatus('error');
+      if (!silent) {
+        setEditFeedback({
+          type: 'danger',
+          message: 'حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات.',
+        });
+      }
     }
+  }, [formData, id, isRealAdmin, teachers]);
+
+  useEffect(() => {
+    if (!editDirtyRef.current || !student) return undefined;
+    clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      if (editDirtyRef.current) {
+        persistStudentEdit({ silent: true });
+      }
+    }, 850);
+    return () => clearTimeout(autoSaveTimerRef.current);
+  }, [formData, student, persistStudentEdit]);
+
+  // Handle form submission
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setEditFeedback({ type: '', message: '' });
+    clearTimeout(autoSaveTimerRef.current);
+    await persistStudentEdit({ silent: false });
   };
 
   // Handle updating strengths and weaknesses
@@ -214,7 +262,6 @@ const StudentDetails = ({ isEditMode = false }) => {
       progress,
       updatedAt: new Date().toISOString(),
     };
-    setStudent(updatedStudent);
     try {
       await saveStudent(updatedStudent);
     } catch (error) {
@@ -334,87 +381,103 @@ const StudentDetails = ({ isEditMode = false }) => {
   };
 
   useEffect(() => {
-    let active = true;
+    editDirtyRef.current = false;
+    setEditAutoSaveStatus('idle');
+    setLoading(true);
 
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [foundStudent, details, teachersList] = await Promise.all([
-          getStudentById(id),
-          getStudentDetails(id),
-          getTeachers(),
-        ]);
+    const defaultSurahProgress = [
+      { name: 'الفاتحة', verses: 7 },
+      { name: 'البقرة', verses: 286 },
+      { name: 'آل عمران', verses: 200 },
+      { name: 'النساء', verses: 176 },
+      { name: 'المائدة', verses: 120 },
+      { name: 'الأنعام', verses: 165 }
+    ].map(surah => ({
+      name: surah.name,
+      memorized: 0,
+      remaining: surah.verses,
+      percentage: 0
+    }));
 
-        if (!active) return;
+    const defaultAttendance = [
+      { name: 'حضور', value: 0 },
+      { name: 'غياب', value: 0 }
+    ];
 
+    const defaultStrengthsWeaknesses = {
+      strengths: [
+        'حفظ سريع للآيات الجديدة',
+        'تجويد ممتاز',
+        'التزام بمواعيد الجلسات'
+      ],
+      weaknesses: [
+        'صعوبة في مراجعة السور الطويلة',
+        'بحاجة إلى تحسين في مخارج الحروف'
+      ]
+    };
+
+    const unsubStudent = subscribeStudentById(
+      id,
+      (foundStudent) => {
         if (!foundStudent) {
+          setStudent(null);
+          setLoading(false);
           navigate('/students');
           return;
         }
-
         setStudent(foundStudent);
-        setTeachers(teachersList || []);
-        setFormData({
-          name: foundStudent.name || '',
-          phone: foundStudent.phone || '',
-          age: foundStudent.age || '',
-          level: foundStudent.level || '',
-          memorizedParts: foundStudent.memorizedParts || 0,
-          teacherId: foundStudent.teacherId || '',
-          joinDate: foundStudent.joinDate || new Date().toISOString().split('T')[0],
-          lastSession: foundStudent.lastSession || '-',
-          nextSession: foundStudent.nextSession || '-',
-          profileImage: foundStudent.profileImage || null,
-        });
-        setImagePreview(foundStudent.profileImage || null);
+        if (!editDirtyRef.current) {
+          setFormData({
+            name: foundStudent.name || '',
+            phone: foundStudent.phone || '',
+            age: foundStudent.age || '',
+            level: foundStudent.level || '',
+            memorizedParts: foundStudent.memorizedParts || 0,
+            teacherId: foundStudent.teacherId || '',
+            joinDate: foundStudent.joinDate || new Date().toISOString().split('T')[0],
+            lastSession: foundStudent.lastSession || '-',
+            nextSession: foundStudent.nextSession || '-',
+            profileImage: foundStudent.profileImage || null,
+          });
+          setImagePreview(foundStudent.profileImage || null);
+        }
+        setLoading(false);
+      },
+      (error) => {
+        console.error('Error subscribing to student in Firestore:', error);
+        setLoading(false);
+      }
+    );
 
+    const unsubDetails = subscribeStudentDetails(
+      id,
+      (details) => {
         setSessions(details?.sessions || []);
         setProgressData(details?.progressData || []);
-
-        const defaultSurahProgress = [
-          { name: 'الفاتحة', verses: 7 },
-          { name: 'البقرة', verses: 286 },
-          { name: 'آل عمران', verses: 200 },
-          { name: 'النساء', verses: 176 },
-          { name: 'المائدة', verses: 120 },
-          { name: 'الأنعام', verses: 165 }
-        ].map(surah => ({
-          name: surah.name,
-          memorized: 0,
-          remaining: surah.verses,
-          percentage: 0
-        }));
-
-        const defaultAttendance = [
-          { name: 'حضور', value: 0 },
-          { name: 'غياب', value: 0 }
-        ];
-
-        const defaultStrengthsWeaknesses = {
-          strengths: [
-            'حفظ سريع للآيات الجديدة',
-            'تجويد ممتاز',
-            'التزام بمواعيد الجلسات'
-          ],
-          weaknesses: [
-            'صعوبة في مراجعة السور الطويلة',
-            'بحاجة إلى تحسين في مخارج الحروف'
-          ]
-        };
-
         setSurahData(details?.surahData || defaultSurahProgress);
         setAttendanceData(details?.attendanceData || defaultAttendance);
         setStrengthsWeaknesses(details?.strengthsWeaknesses || defaultStrengthsWeaknesses);
         setNotes(details?.notes || []);
-      } catch (error) {
-        console.error('Error loading student details from Firestore:', error);
-      } finally {
-        if (active) setLoading(false);
+      },
+      (error) => {
+        console.error('Error subscribing to student details in Firestore:', error);
       }
-    };
+    );
 
-    fetchData();
-    return () => { active = false; };
+    const unsubTeachers = subscribeTeachers(
+      (teachersList) => {
+        setTeachers(teachersList || []);
+      },
+      (error) => {
+        console.error('Error subscribing to teachers in StudentDetails:', error);
+      }
+    );
+
+    return () => {
+      unsubStudent();
+      unsubDetails();
+      unsubTeachers();
+    };
   }, [id, navigate]);
 
   if (loading) {
@@ -528,6 +591,7 @@ const StudentDetails = ({ isEditMode = false }) => {
               isRealAdmin={isRealAdmin}
               editFeedback={editFeedback}
               onClearFeedback={() => setEditFeedback({ type: '', message: '' })}
+              autoSaveStatus={editAutoSaveStatus}
             />
           </Tab>
           <Tab eventKey="strengths-weaknesses" title="نقاط القوة والضعف">
@@ -1072,12 +1136,33 @@ const StudentEditForm = ({
   isRealAdmin = false,
   editFeedback,
   onClearFeedback,
+  autoSaveStatus = 'idle',
 }) => {
   return (
     <FadeInUp>
       <Card className="shadow">
         <Card.Body>
-          <Card.Title className="border-bottom pb-3 mb-4">تعديل بيانات الطالب</Card.Title>
+          <div className="d-flex justify-content-between align-items-center border-bottom pb-3 mb-4 flex-wrap gap-2">
+            <Card.Title className="mb-0">تعديل بيانات الطالب</Card.Title>
+            {autoSaveStatus === 'saving' && (
+              <small className="text-primary fw-medium">
+                <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                جاري الحفظ التلقائي...
+              </small>
+            )}
+            {autoSaveStatus === 'saved' && (
+              <small className="text-success fw-medium">
+                <i className="bi bi-check2-circle me-1"></i>
+                تم الحفظ تلقائياً
+              </small>
+            )}
+            {autoSaveStatus === 'error' && (
+              <small className="text-danger fw-medium">
+                <i className="bi bi-exclamation-circle me-1"></i>
+                تعذر الحفظ التلقائي
+              </small>
+            )}
+          </div>
           {editFeedback?.message && (
             <Alert
               variant={editFeedback.type || 'info'}

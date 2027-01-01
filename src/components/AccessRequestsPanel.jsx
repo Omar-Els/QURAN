@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Card,
   Table,
@@ -13,11 +13,12 @@ import {
   Col,
   InputGroup,
 } from 'react-bootstrap';
+import { toast } from 'react-toastify';
 import {
-  getUsers,
-  getManageableUsers,
-  getStudents,
+  subscribeUsers,
+  subscribeStudents,
   saveStudent,
+  saveUserProfile,
 } from '../services/firestoreService';
 import {
   grantUserAccess,
@@ -52,18 +53,19 @@ const AccessRequestsPanel = ({
   mode = 'admin', // 'admin' | 'teacher'
   currentUser,
   teachers = [],
-  onChanged,
 }) => {
-  const [users, setUsers] = useState([]);
+  const [rawUsers, setRawUsers] = useState([]);
+  const [rawStudents, setRawStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [rowStatus, setRowStatus] = useState({}); // { [id]: 'saving' | 'saved' | 'error' }
   const [activeTab, setActiveTab] = useState(mode === 'admin' ? 'all' : 'pending');
   const [hasInitializedTab, setHasInitializedTab] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [roleSelections, setRoleSelections] = useState({});
-  const [teacherSelections, setTeacherSelections] = useState({});
-  const [genderSelections, setGenderSelections] = useState({});
+  const [pendingRoleMap, setPendingRoleMap] = useState({});
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+
+  const statusTimersRef = useRef({});
 
   // Activate / Promote a profile-only student (assign email + password)
   const [activateModal, setActivateModal] = useState({
@@ -94,76 +96,134 @@ const AccessRequestsPanel = ({
   });
 
   const isAdminMode = mode === 'admin';
+  const currentUserId = currentUser?.id;
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [userList, studentList] = await Promise.all([
-        isAdminMode ? getUsers() : getManageableUsers(),
-        getStudents(),
-      ]);
-
-      const userIdsSet = new Set(userList.map((u) => String(u.id)));
-      const userEmailsSet = new Set(
-        userList.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
-      );
-
-      // Enrich student accounts with latest memorizedParts / teacher from `students`
-      const enrichedUsers = userList.map((u) => {
-        if (normalizeRole(u.role) !== 'student') return u;
-        const matchedStudent = studentList.find(
-          (st) =>
-            (st.userId && String(st.userId) === String(u.id)) ||
-            (st.email && u.email && st.email.toLowerCase() === u.email.toLowerCase())
-        );
-        if (!matchedStudent) return u;
-        return {
-          ...u,
-          memorizedParts:
-            matchedStudent.memorizedParts !== undefined
-              ? Number(matchedStudent.memorizedParts) || 0
-              : Number(u.memorizedParts) || 0,
-          teacherId: matchedStudent.teacherId || u.teacherId || '',
-          teacherName: matchedStudent.teacherName || u.teacherName || '',
-        };
-      });
-
-      // Include profile-only students (added without login accounts) so ALL students show up!
-      const unlinkedStudents = studentList
-        .filter((st) => {
-          if (st.userId && userIdsSet.has(String(st.userId))) return false;
-          const stEmail = (st.email || '').trim().toLowerCase();
-          if (stEmail && userEmailsSet.has(stEmail)) return false;
-          return true;
-        })
-        .map((st) => ({
-          id: `student-profile:${st.id}`,
-          studentDocId: st.id,
-          studentRecord: st,
-          isProfileOnly: true,
-          name: st.name || 'طالب',
-          email: st.email || '',
-          phone: st.phone || '',
-          role: 'student',
-          accessStatus: 'profile_only',
-          gender: st.gender || '',
-          teacherId: st.teacherId || '',
-          teacherName: st.teacherName || '',
-          memorizedParts: Number(st.memorizedParts) || 0,
-          level: st.level || 'مبتدئ',
-        }));
-
-      setUsers([...enrichedUsers, ...unlinkedStudents]);
-    } catch (error) {
-      console.error('Error loading users and students for access panel:', error);
-    } finally {
-      setLoading(false);
+  const markRowStatus = useCallback((id, status) => {
+    if (statusTimersRef.current[id]) {
+      clearTimeout(statusTimersRef.current[id]);
+      delete statusTimersRef.current[id];
     }
-  }, [isAdminMode]);
+    setRowStatus((prev) => ({ ...prev, [id]: status }));
+    if (status === 'saved' || status === 'error') {
+      statusTimersRef.current[id] = setTimeout(() => {
+        setRowStatus((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        delete statusTimersRef.current[id];
+      }, 2500);
+    }
+  }, []);
 
   useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+    const timers = statusTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((t) => clearTimeout(t));
+    };
+  }, []);
+
+  // Real-time subscriptions — NEVER call setLoading(true) after initial snapshots arrive
+  useEffect(() => {
+    let usersReady = false;
+    let studentsReady = false;
+
+    const markReady = () => {
+      if (usersReady && studentsReady) {
+        setLoading(false);
+      }
+    };
+
+    const unsubUsers = subscribeUsers(
+      (list) => {
+        const filtered = isAdminMode ? list : list.filter((u) => normalizeRole(u.role) !== 'admin');
+        setRawUsers(filtered);
+        usersReady = true;
+        markReady();
+      },
+      (error) => {
+        console.error('Error subscribing to users in access panel:', error);
+        usersReady = true;
+        markReady();
+      }
+    );
+
+    const unsubStudents = subscribeStudents(
+      (list) => {
+        setRawStudents(list);
+        studentsReady = true;
+        markReady();
+      },
+      (error) => {
+        console.error('Error subscribing to students in access panel:', error);
+        studentsReady = true;
+        markReady();
+      }
+    );
+
+    return () => {
+      unsubUsers();
+      unsubStudents();
+    };
+  }, [isAdminMode]);
+
+  // Merge user accounts and unlinked profile-only students seamlessly
+  const users = useMemo(() => {
+    const userIdsSet = new Set(rawUsers.map((u) => String(u.id)));
+    const userEmailsSet = new Set(
+      rawUsers.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    // Enrich student accounts with latest memorizedParts / teacher / gender from `students`
+    const enrichedUsers = rawUsers.map((u) => {
+      if (normalizeRole(u.role) !== 'student') return u;
+      const matchedStudent = rawStudents.find(
+        (st) =>
+          (st.userId && String(st.userId) === String(u.id)) ||
+          (st.email && u.email && st.email.toLowerCase() === u.email.toLowerCase())
+      );
+      if (!matchedStudent) return u;
+      return {
+        ...u,
+        studentRecord: matchedStudent,
+        studentDocId: matchedStudent.id,
+        memorizedParts:
+          matchedStudent.memorizedParts !== undefined
+            ? Number(matchedStudent.memorizedParts) || 0
+            : Number(u.memorizedParts) || 0,
+        teacherId: matchedStudent.teacherId || u.teacherId || '',
+        teacherName: matchedStudent.teacherName || u.teacherName || '',
+        gender: u.gender || matchedStudent.gender || '',
+      };
+    });
+
+    // Include profile-only students (added without login accounts) so ALL students show up!
+    const unlinkedStudents = rawStudents
+      .filter((st) => {
+        if (st.userId && userIdsSet.has(String(st.userId))) return false;
+        const stEmail = (st.email || '').trim().toLowerCase();
+        if (stEmail && userEmailsSet.has(stEmail)) return false;
+        return true;
+      })
+      .map((st) => ({
+        id: `student-profile:${st.id}`,
+        studentDocId: st.id,
+        studentRecord: st,
+        isProfileOnly: true,
+        name: st.name || 'طالب',
+        email: st.email || '',
+        phone: st.phone || '',
+        role: 'student',
+        accessStatus: 'profile_only',
+        gender: st.gender || '',
+        teacherId: st.teacherId || '',
+        teacherName: st.teacherName || '',
+        memorizedParts: Number(st.memorizedParts) || 0,
+        level: st.level || 'مبتدئ',
+      }));
+
+    return [...enrichedUsers, ...unlinkedStudents];
+  }, [rawUsers, rawStudents]);
 
   // Scope accounts based on role governance:
   // - Admin manages ALL accounts + ALL registered students (with or without login).
@@ -176,11 +236,11 @@ const AccessRequestsPanel = ({
           if (r !== 'student') return false;
           const status = u.accessStatus || 'approved';
           if (status === 'pending') {
-            return !u.teacherId || String(u.teacherId) === String(currentUser?.id);
+            return !u.teacherId || String(u.teacherId) === String(currentUserId);
           }
           return (
-            String(u.teacherId) === String(currentUser?.id) ||
-            String(u.approvedBy) === String(currentUser?.id)
+            String(u.teacherId) === String(currentUserId) ||
+            String(u.approvedBy) === String(currentUserId)
           );
         });
 
@@ -193,22 +253,21 @@ const AccessRequestsPanel = ({
       if (aOrder !== bOrder) return aOrder - bOrder;
       return (a.name || '').localeCompare(b.name || '', 'ar');
     });
-  }, [users, isAdminMode, currentUser?.id]);
+  }, [users, isAdminMode, currentUserId]);
 
   // Live approved teachers list derived from all users + passed teachers prop
   const availableTeachers = useMemo(() => {
     const map = new Map();
     teachers.forEach((tr) => map.set(String(tr.id), tr));
-    users
+    rawUsers
       .filter(
         (u) =>
-          !u.isProfileOnly &&
           normalizeRole(u.role) === 'teacher' &&
           (u.accessStatus || 'approved') === 'approved'
       )
       .forEach((u) => map.set(String(u.id), u));
     return Array.from(map.values());
-  }, [teachers, users]);
+  }, [teachers, rawUsers]);
 
   const counts = useMemo(() => {
     const pending = scopedUsers.filter((u) => (u.accessStatus || 'approved') === 'pending').length;
@@ -224,7 +283,7 @@ const AccessRequestsPanel = ({
     };
   }, [scopedUsers]);
 
-  // Auto-select pending tab once on load if pending requests exist
+  // Auto-select pending tab once on initial load if pending requests exist
   useEffect(() => {
     if (!loading && !hasInitializedTab) {
       if (counts.pending > 0) {
@@ -273,21 +332,12 @@ const AccessRequestsPanel = ({
   };
 
   const openActivateModal = (entry, targetRole = 'student') => {
-    const selTeacher =
-      teacherSelections[entry.id] !== undefined
-        ? teacherSelections[entry.id]
-        : entry.teacherId || '';
-    const selGender =
-      genderSelections[entry.id] !== undefined
-        ? genderSelections[entry.id]
-        : entry.gender || '';
-
     setActivateModal({
       show: true,
       targetEntry: entry,
       targetRole,
-      teacherId: selTeacher,
-      gender: selGender,
+      teacherId: entry.teacherId || '',
+      gender: entry.gender || '',
       email: entry.email || '',
       password: '',
       submitting: false,
@@ -345,19 +395,7 @@ const AccessRequestsPanel = ({
         submitting: false,
         error: '',
       });
-      setRoleSelections((prev) => {
-        const next = { ...prev };
-        delete next[targetEntry.id];
-        return next;
-      });
-      setFeedback({
-        type: 'success',
-        message: `تم تفعيل حساب "${targetEntry.name}" بصلاحية (${roleAr}) ونقل ملفه بالكامل بنجاح.`,
-      });
-      await loadUsers();
-      if (typeof onChanged === 'function') {
-        await onChanged();
-      }
+      toast.success(`تم تفعيل حساب "${targetEntry.name}" بصلاحية (${roleAr}) تلقائياً.`);
     } catch (error) {
       console.error('Error activating student profile account:', error);
       setActivateModal((prev) => ({
@@ -368,145 +406,187 @@ const AccessRequestsPanel = ({
     }
   };
 
-  const handleApplyRole = async (targetUser, explicitRole = null) => {
+  // Auto-save Section (رجال / نساء) immediately without Save click
+  const handleAutoSaveGender = async (targetUser, nextGender) => {
     setFeedback({ type: '', message: '' });
+    if (String(nextGender || '') === String(targetUser.gender || '')) return;
 
+    markRowStatus(targetUser.id, 'saving');
+    try {
+      const now = new Date().toISOString();
+      if (targetUser.isProfileOnly) {
+        await saveStudent({
+          ...targetUser.studentRecord,
+          gender: nextGender,
+          updatedAt: now,
+        });
+      } else {
+        await saveUserProfile(targetUser.id, {
+          gender: nextGender,
+          updatedAt: now,
+        });
+        if (targetUser.studentRecord) {
+          await saveStudent({
+            ...targetUser.studentRecord,
+            gender: nextGender,
+            updatedAt: now,
+          });
+        }
+      }
+      markRowStatus(targetUser.id, 'saved');
+      const label = nextGender === 'male' ? 'رجال' : nextGender === 'female' ? 'نساء' : 'غير محدد';
+      toast.success(`تم حفظ قسم "${targetUser.name}" (${label}) تلقائياً`);
+    } catch (error) {
+      console.error('Error auto-saving gender:', error);
+      markRowStatus(targetUser.id, 'error');
+      toast.error('تعذر حفظ القسم، يرجى المحاولة مرة أخرى');
+    }
+  };
+
+  // Auto-save Assigned Teacher immediately without Save click
+  const handleAutoSaveTeacher = async (targetUser, nextTeacherId) => {
+    setFeedback({ type: '', message: '' });
+    if (String(nextTeacherId || '') === String(targetUser.teacherId || '')) return;
+
+    const matched = availableTeachers.find((t) => String(t.id) === String(nextTeacherId));
+    const chosenTeacherId = matched ? matched.id : '';
+    const chosenTeacherName = matched ? matched.name : '';
+
+    markRowStatus(targetUser.id, 'saving');
+    try {
+      if (targetUser.isProfileOnly) {
+        await saveStudent({
+          ...targetUser.studentRecord,
+          teacherId: chosenTeacherId,
+          teacherName: chosenTeacherName,
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        await grantUserAccess(targetUser, {
+          role: 'student',
+          teacherId: chosenTeacherId,
+          teacherName: chosenTeacherName,
+          gender: targetUser.gender || '',
+          approver: currentUser,
+        });
+      }
+      markRowStatus(targetUser.id, 'saved');
+      toast.success(
+        matched
+          ? `تم تعيين "${targetUser.name}" للمحفظ "${matched.name}" تلقائياً`
+          : `تم إلغاء تعيين المحفظ لـ "${targetUser.name}"`
+      );
+    } catch (error) {
+      console.error('Error auto-saving assigned teacher:', error);
+      markRowStatus(targetUser.id, 'error');
+      toast.error(translateAuthError(error));
+    }
+  };
+
+  // Auto-save Role (طالب / محفظ / مدير) immediately for approved & profile-only rows
+  const handleAutoSaveRole = async (targetUser, nextRole) => {
+    setFeedback({ type: '', message: '' });
     const currentRole = normalizeRole(targetUser.role);
-    const chosenRole = explicitRole || roleSelections[targetUser.id] || currentRole;
-    const isSelf = String(targetUser.id) === String(currentUser?.id);
+    const status = targetUser.accessStatus || 'approved';
 
-    if (isSelf && chosenRole !== 'admin') {
-      setFeedback({ type: 'warning', message: 'لا يمكنك تخفيض صلاحية حسابك الحالي.' });
+    // For pending/rejected/suspended rows, store selection until user clicks Activate
+    if (!targetUser.isProfileOnly && status !== 'approved') {
+      setPendingRoleMap((prev) => ({ ...prev, [targetUser.id]: nextRole }));
       return;
     }
 
-    // Handle profile-only students (no login email/password yet)
+    if (nextRole === currentRole) return;
+
+    const isSelf = String(targetUser.id) === String(currentUserId);
+    if (isSelf && nextRole !== 'admin') {
+      toast.warning('لا يمكنك تخفيض صلاحية حسابك الحالي.');
+      return;
+    }
+
     if (targetUser.isProfileOnly) {
-      if (chosenRole !== 'student') {
-        // Promoting a profile-only student to Teacher or Admin requires login credentials
-        openActivateModal(targetUser, chosenRole);
-        return;
-      }
-
-      // Updating teacher assignment or gender section directly on the student profile
-      setBusyId(targetUser.id);
-      try {
-        const selId =
-          teacherSelections[targetUser.id] !== undefined
-            ? teacherSelections[targetUser.id]
-            : targetUser.teacherId || '';
-        const matched = availableTeachers.find((t) => String(t.id) === String(selId));
-        const chosenGender =
-          genderSelections[targetUser.id] !== undefined
-            ? genderSelections[targetUser.id]
-            : targetUser.gender || '';
-
-        await saveStudent({
-          ...targetUser.studentRecord,
-          teacherId: matched ? matched.id : '',
-          teacherName: matched ? matched.name : '',
-          gender: chosenGender,
-          updatedAt: new Date().toISOString(),
-        });
-
-        setFeedback({
-          type: 'success',
-          message: `تم تحديث بيانات الطالب "${targetUser.name}" بنجاح.`,
-        });
-        setTeacherSelections((prev) => {
-          const next = { ...prev };
-          delete next[targetUser.id];
-          return next;
-        });
-        setGenderSelections((prev) => {
-          const next = { ...prev };
-          delete next[targetUser.id];
-          return next;
-        });
-        await loadUsers();
-        if (typeof onChanged === 'function') {
-          await onChanged();
-        }
-      } catch (error) {
-        console.error('Error updating profile-only student:', error);
-        setFeedback({ type: 'danger', message: 'تعذر تحديث بيانات الطالب.' });
-      } finally {
-        setBusyId(null);
+      if (nextRole !== 'student') {
+        openActivateModal(targetUser, nextRole);
       }
       return;
     }
 
     // Confirm sensitive admin role promotions / demotions
-    if (isAdminMode && chosenRole === 'admin' && currentRole !== 'admin') {
+    if (isAdminMode && nextRole === 'admin' && currentRole !== 'admin') {
       const ok = window.confirm(
         `هل أنت متأكد من منح "${targetUser.name}" صلاحية (مدير) كاملة على النظام؟`
       );
       if (!ok) return;
-    } else if (isAdminMode && currentRole === 'admin' && chosenRole !== 'admin') {
+    } else if (isAdminMode && currentRole === 'admin' && nextRole !== 'admin') {
       const ok = window.confirm(
-        `هل أنت متأكد من تحويل المدير "${targetUser.name}" إلى (${ROLE_META[chosenRole]?.label})؟`
+        `هل أنت متأكد من تحويل المدير "${targetUser.name}" إلى (${ROLE_META[nextRole]?.label})؟`
       );
       if (!ok) return;
     }
 
     setBusyId(targetUser.id);
+    markRowStatus(targetUser.id, 'saving');
     try {
-      let chosenTeacherId;
-      let chosenTeacherName;
-
-      if (chosenRole === 'student') {
-        if (isAdminMode) {
-          const selId =
-            teacherSelections[targetUser.id] !== undefined
-              ? teacherSelections[targetUser.id]
-              : targetUser.teacherId || '';
-          const matched = availableTeachers.find((t) => String(t.id) === String(selId));
-          chosenTeacherId = matched ? matched.id : '';
-          chosenTeacherName = matched ? matched.name : '';
-        } else {
-          chosenTeacherId = currentUser?.id || '';
-          chosenTeacherName = currentUser?.name || '';
-        }
-      }
-
-      const chosenGender =
-        genderSelections[targetUser.id] !== undefined
-          ? genderSelections[targetUser.id]
-          : targetUser.gender || '';
-
       await grantUserAccess(targetUser, {
-        role: chosenRole,
-        teacherId: chosenTeacherId,
-        teacherName: chosenTeacherName,
-        gender: chosenGender,
+        role: nextRole,
+        teacherId: nextRole === 'student' ? targetUser.teacherId || '' : '',
+        teacherName: nextRole === 'student' ? targetUser.teacherName || '' : '',
+        gender: targetUser.gender || '',
         approver: currentUser,
       });
-
-      const roleAr = ROLE_META[chosenRole]?.label || 'طالب';
-      setFeedback({
-        type: 'success',
-        message: `تم تحديث حساب "${targetUser.name}" بنجاح ليصبح بصلاحية (${roleAr}) ونقل ملفه بالكامل.`,
-      });
-      setRoleSelections((prev) => {
-        const next = { ...prev };
-        delete next[targetUser.id];
-        return next;
-      });
-      setGenderSelections((prev) => {
-        const next = { ...prev };
-        delete next[targetUser.id];
-        return next;
-      });
-      await loadUsers();
-      if (typeof onChanged === 'function') {
-        await onChanged();
-      }
+      markRowStatus(targetUser.id, 'saved');
+      const roleAr = ROLE_META[nextRole]?.label || 'طالب';
+      toast.success(`تم تحديث "${targetUser.name}" إلى (${roleAr}) وحفظ التغيير تلقائياً`);
     } catch (error) {
-      console.error('Error updating role/access:', error);
-      setFeedback({
-        type: 'danger',
-        message: translateAuthError(error),
+      console.error('Error auto-saving role:', error);
+      markRowStatus(targetUser.id, 'error');
+      const msg = translateAuthError(error);
+      setFeedback({ type: 'danger', message: msg });
+      toast.error(msg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Explicit Activate for pending / rejected / suspended accounts
+  const handleActivateExisting = async (targetUser, explicitRole = null) => {
+    setFeedback({ type: '', message: '' });
+    const chosenRole =
+      explicitRole || pendingRoleMap[targetUser.id] || normalizeRole(targetUser.role);
+
+    setBusyId(targetUser.id);
+    markRowStatus(targetUser.id, 'saving');
+    try {
+      await grantUserAccess(targetUser, {
+        role: chosenRole,
+        teacherId:
+          chosenRole === 'student'
+            ? isAdminMode
+              ? targetUser.teacherId || ''
+              : currentUser?.id || ''
+            : '',
+        teacherName:
+          chosenRole === 'student'
+            ? isAdminMode
+              ? targetUser.teacherName || ''
+              : currentUser?.name || ''
+            : '',
+        gender: targetUser.gender || '',
+        approver: currentUser,
       });
+      setPendingRoleMap((prev) => {
+        const next = { ...prev };
+        delete next[targetUser.id];
+        return next;
+      });
+      markRowStatus(targetUser.id, 'saved');
+      const roleAr = ROLE_META[chosenRole]?.label || 'طالب';
+      toast.success(`تم تفعيل حساب "${targetUser.name}" بصلاحية (${roleAr}) بنجاح`);
+    } catch (error) {
+      console.error('Error activating account:', error);
+      markRowStatus(targetUser.id, 'error');
+      const msg = translateAuthError(error);
+      setFeedback({ type: 'danger', message: msg });
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -523,25 +603,21 @@ const AccessRequestsPanel = ({
     }
 
     setBusyId(targetUser.id);
+    markRowStatus(targetUser.id, 'saving');
     try {
       await revokeUserAccess(targetUser, { approver: currentUser, status });
-      setFeedback({
-        type: 'warning',
-        message:
-          status === 'suspended'
-            ? `تم إيقاف صلاحية الدخول للحساب "${targetUser.name}".`
-            : `تم رفض طلب الحساب "${targetUser.name}".`,
-      });
-      await loadUsers();
-      if (typeof onChanged === 'function') {
-        await onChanged();
-      }
+      markRowStatus(targetUser.id, 'saved');
+      toast.info(
+        status === 'suspended'
+          ? `تم إيقاف صلاحية الدخول للحساب "${targetUser.name}".`
+          : `تم رفض طلب الحساب "${targetUser.name}".`
+      );
     } catch (error) {
       console.error('Error revoking access:', error);
-      setFeedback({
-        type: 'danger',
-        message: translateAuthError(error),
-      });
+      markRowStatus(targetUser.id, 'error');
+      const msg = translateAuthError(error);
+      setFeedback({ type: 'danger', message: msg });
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -579,6 +655,8 @@ const AccessRequestsPanel = ({
       const matchedTeacher = availableTeachers.find(
         (tr) => String(tr.id) === String(newAccount.teacherId)
       );
+      const createdName = newAccount.name.trim();
+      const roleAr = ROLE_META[newAccount.role]?.label || 'طالب';
       await createUserWithRole({
         name: newAccount.name,
         email: newAccount.email,
@@ -591,7 +669,6 @@ const AccessRequestsPanel = ({
         approver: currentUser,
       });
 
-      const roleAr = ROLE_META[newAccount.role]?.label || 'طالب';
       setShowAddModal(false);
       setNewAccount({
         name: '',
@@ -602,14 +679,7 @@ const AccessRequestsPanel = ({
         role: 'admin',
         teacherId: '',
       });
-      setFeedback({
-        type: 'success',
-        message: `تم إنشاء حساب "${newAccount.name.trim()}" بصلاحية (${roleAr}) وتفعيله بنجاح.`,
-      });
-      await loadUsers();
-      if (typeof onChanged === 'function') {
-        await onChanged();
-      }
+      toast.success(`تم إنشاء حساب "${createdName}" بصلاحية (${roleAr}) وتفعيله بنجاح.`);
     } catch (error) {
       console.error('Error creating user account:', error);
       setAddError(translateAuthError(error));
@@ -672,10 +742,10 @@ const AccessRequestsPanel = ({
           )}
 
           <div className="small text-muted mb-3">
-            <i className="bi bi-info-circle me-1"></i>
+            <i className="bi bi-lightning-charge-fill text-success me-1"></i>
             {isAdminMode
-              ? 'يمكنك من هنا تغيير دور أي مستخدم بين (طالب / محفظ / مدير) مباشرةً، وتعيين المحفظ المسؤول للطلاب، أو إضافة أي عدد من المدراء معك.'
-              : 'بصفتك محفظاً يمكنك تفعيل طلبات الطلاب ليصبحوا طلاباً معتمدين تحت إشرافك وإدارة صلاحية دخولهم.'}
+              ? 'أي تعديل في الدور أو القسم أو المحفظ يُحفظ تلقائياً وفورياً بدون تحديث الصفحة، وتظهر التحديثات لحظياً.'
+              : 'بصفتك محفظاً يمكنك تفعيل طلبات الطلاب ليصبحوا طلاباً معتمدين تحت إشرافك وإدارة صلاحية دخولهم لحظياً.'}
           </div>
 
           {/* Filter Tabs + Search */}
@@ -765,26 +835,16 @@ const AccessRequestsPanel = ({
               <tbody>
                 {displayedUsers.map((u) => {
                   const savedRole = normalizeRole(u.role);
-                  const selectedRole = roleSelections[u.id] || savedRole;
-                  const roleMeta = ROLE_META[savedRole] || ROLE_META.student;
                   const status = u.accessStatus || 'approved';
+                  const isPendingLike = !u.isProfileOnly && status !== 'approved';
+                  const selectedRole = isPendingLike
+                    ? pendingRoleMap[u.id] || savedRole
+                    : savedRole;
+                  const roleMeta = ROLE_META[savedRole] || ROLE_META.student;
                   const statusMeta = STATUS_BADGE[status] || STATUS_BADGE.approved;
-                  const isBusy = busyId === u.id;
-                  const isSelf = String(u.id) === String(currentUser?.id);
-                  const currentSelTeacher =
-                    teacherSelections[u.id] !== undefined
-                      ? teacherSelections[u.id]
-                      : u.teacherId || '';
-                  const currentSelGender =
-                    genderSelections[u.id] !== undefined
-                      ? genderSelections[u.id]
-                      : u.gender || '';
-                  const roleChanged = selectedRole !== savedRole;
-                  const teacherChanged =
-                    selectedRole === 'student' &&
-                    String(currentSelTeacher || '') !== String(u.teacherId || '');
-                  const genderChanged = String(currentSelGender || '') !== String(u.gender || '');
-                  const hasPendingChanges = roleChanged || teacherChanged || genderChanged;
+                  const isBusy = busyId === u.id || rowStatus[u.id] === 'saving';
+                  const isSelf = String(u.id) === String(currentUserId);
+                  const rStatus = rowStatus[u.id];
 
                   return (
                     <tr key={u.id}>
@@ -803,7 +863,7 @@ const AccessRequestsPanel = ({
                             </Badge>
                           )}
                         </div>
-                        <small className="text-muted d-block">{u.email}</small>
+                        {u.email && <small className="text-muted d-block">{u.email}</small>}
                         {u.phone && (
                           <small className="text-muted" dir="ltr">
                             {u.phone}
@@ -820,6 +880,24 @@ const AccessRequestsPanel = ({
                             بواسطة: {u.approvedByName}
                           </small>
                         )}
+                        {rStatus === 'saving' && (
+                          <small className="text-primary d-block mt-1">
+                            <Spinner animation="border" size="sm" style={{ width: '0.65rem', height: '0.65rem' }} className="me-1" />
+                            جاري الحفظ...
+                          </small>
+                        )}
+                        {rStatus === 'saved' && (
+                          <small className="text-success d-block mt-1">
+                            <i className="bi bi-check2-circle me-1"></i>
+                            محفوظ تلقائياً
+                          </small>
+                        )}
+                        {rStatus === 'error' && (
+                          <small className="text-danger d-block mt-1">
+                            <i className="bi bi-exclamation-circle me-1"></i>
+                            فشل الحفظ
+                          </small>
+                        )}
                       </td>
 
                       <td style={{ minWidth: isAdminMode ? '160px' : '90px' }}>
@@ -830,12 +908,7 @@ const AccessRequestsPanel = ({
                               aria-label={`دور ${u.name}`}
                               value={selectedRole}
                               disabled={isSelf || isBusy}
-                              onChange={(e) =>
-                                setRoleSelections((prev) => ({
-                                  ...prev,
-                                  [u.id]: e.target.value,
-                                }))
-                              }
+                              onChange={(e) => handleAutoSaveRole(u, e.target.value)}
                             >
                               <option value="student">طالب</option>
                               <option value="teacher">محفظ</option>
@@ -861,14 +934,9 @@ const AccessRequestsPanel = ({
                           <Form.Select
                             size="sm"
                             aria-label={`قسم ${u.name}`}
-                            value={currentSelGender}
+                            value={u.gender || ''}
                             disabled={isBusy}
-                            onChange={(e) =>
-                              setGenderSelections((prev) => ({
-                                ...prev,
-                                [u.id]: e.target.value,
-                              }))
-                            }
+                            onChange={(e) => handleAutoSaveGender(u, e.target.value)}
                           >
                             <option value="">-- غير محدد --</option>
                             <option value="male">رجال</option>
@@ -879,17 +947,13 @@ const AccessRequestsPanel = ({
 
                       {isAdminMode && (
                         <td style={{ minWidth: '175px' }}>
-                          {selectedRole === 'student' ? (
+                          {savedRole === 'student' ? (
                             <Form.Select
                               size="sm"
-                              value={currentSelTeacher}
+                              aria-label={`محفظ ${u.name}`}
+                              value={u.teacherId || ''}
                               disabled={isBusy}
-                              onChange={(e) =>
-                                setTeacherSelections((prev) => ({
-                                  ...prev,
-                                  [u.id]: e.target.value,
-                                }))
-                              }
+                              onChange={(e) => handleAutoSaveTeacher(u, e.target.value)}
                             >
                               <option value="">-- بدون محفظ --</option>
                               {availableTeachers.map((tr) => (
@@ -907,74 +971,28 @@ const AccessRequestsPanel = ({
                       <td>
                         <div className="d-flex flex-wrap gap-1 align-items-center">
                           {u.isProfileOnly ? (
-                            isAdminMode ? (
-                              <>
-                                {hasPendingChanges && (
-                                  <Button
-                                    size="sm"
-                                    variant="primary"
-                                    disabled={isBusy}
-                                    onClick={() => handleApplyRole(u, selectedRole)}
-                                  >
-                                    {isBusy ? (
-                                      <Spinner animation="border" size="sm" />
-                                    ) : (
-                                      <>
-                                        <i className="bi bi-check2-circle me-1"></i>
-                                        {selectedRole !== 'student'
-                                          ? `ترقية كـ ${ROLE_META[selectedRole]?.label}`
-                                          : 'حفظ التغيير'}
-                                      </>
-                                    )}
-                                  </Button>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="outline-success"
-                                  disabled={isBusy}
-                                  onClick={() => openActivateModal(u, selectedRole)}
-                                >
-                                  <i className="bi bi-key me-1"></i>
-                                  إنشاء حساب دخول
-                                </Button>
-                              </>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="outline-success"
-                                disabled={isBusy}
-                                onClick={() => openActivateModal(u, 'student')}
-                              >
-                                <i className="bi bi-key me-1"></i>
-                                منح حساب دخول
-                              </Button>
-                            )
+                            <Button
+                              size="sm"
+                              variant="outline-success"
+                              disabled={isBusy}
+                              onClick={() => openActivateModal(u, isAdminMode ? selectedRole : 'student')}
+                            >
+                              <i className="bi bi-key me-1"></i>
+                              {isAdminMode ? 'إنشاء حساب دخول' : 'منح حساب دخول'}
+                            </Button>
                           ) : isAdminMode ? (
                             isSelf ? (
-                              <>
-                                {genderChanged ? (
-                                  <Button
-                                    size="sm"
-                                    variant="primary"
-                                    disabled={isBusy}
-                                    onClick={() => handleApplyRole(u, 'admin')}
-                                  >
-                                    حفظ القسم
-                                  </Button>
-                                ) : (
-                                  <Badge bg="secondary" className="py-2 px-2">
-                                    <i className="bi bi-shield-check me-1"></i>
-                                    حسابك محمي
-                                  </Badge>
-                                )}
-                              </>
+                              <Badge bg="secondary" className="py-2 px-2">
+                                <i className="bi bi-shield-check me-1"></i>
+                                حسابك محمي
+                              </Badge>
                             ) : status !== 'approved' ? (
                               <>
                                 <Button
                                   size="sm"
                                   variant="success"
                                   disabled={isBusy}
-                                  onClick={() => handleApplyRole(u, selectedRole)}
+                                  onClick={() => handleActivateExisting(u, selectedRole)}
                                 >
                                   <i className="bi bi-check-circle me-1"></i>
                                   تفعيل كـ {ROLE_META[selectedRole]?.label}
@@ -992,21 +1010,10 @@ const AccessRequestsPanel = ({
                               </>
                             ) : (
                               <>
-                                <Button
-                                  size="sm"
-                                  variant={hasPendingChanges ? 'primary' : 'outline-secondary'}
-                                  disabled={isBusy || !hasPendingChanges}
-                                  onClick={() => handleApplyRole(u, selectedRole)}
-                                >
-                                  {isBusy ? (
-                                    <Spinner animation="border" size="sm" />
-                                  ) : (
-                                    <>
-                                      <i className="bi bi-check2-circle me-1"></i>
-                                      {hasPendingChanges ? 'حفظ التغيير' : 'مطبّق'}
-                                    </>
-                                  )}
-                                </Button>
+                                <Badge bg="body-tertiary" text="success" className="border small py-1 px-2">
+                                  <i className="bi bi-check2-all me-1"></i>
+                                  حفظ تلقائي
+                                </Badge>
                                 <Button
                                   size="sm"
                                   variant="outline-danger"
@@ -1023,7 +1030,7 @@ const AccessRequestsPanel = ({
                                 size="sm"
                                 variant="success"
                                 disabled={isBusy}
-                                onClick={() => handleApplyRole(u, 'student')}
+                                onClick={() => handleActivateExisting(u, 'student')}
                               >
                                 <i className="bi bi-check-circle me-1"></i>
                                 منح صلاحية طالب

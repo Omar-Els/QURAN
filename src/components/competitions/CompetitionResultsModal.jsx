@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Modal,
   Button,
@@ -34,14 +34,23 @@ const CompetitionResultsModal = ({
   const [maxScore, setMaxScore] = useState(100);
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [feedback, setFeedback] = useState({ type: '', message: '' });
   const [copiedId, setCopiedId] = useState(null);
   const [previewStudentId, setPreviewStudentId] = useState(null);
+
+  const dirtyRef = useRef(false);
+  const autoSaveTimerRef = useRef(null);
+  const savedBadgeTimerRef = useRef(null);
 
   const competitionId = competition?.id ?? null;
 
   useEffect(() => {
     if (!show || !competition) return;
+    dirtyRef.current = false;
+    setAutoSaveStatus('idle');
+    clearTimeout(autoSaveTimerRef.current);
+    clearTimeout(savedBadgeTimerRef.current);
     setFeedback({ type: '', message: '' });
     setCopiedId(null);
     setPreviewStudentId(null);
@@ -71,6 +80,13 @@ const CompetitionResultsModal = ({
     // Re-initialize only when the modal opens or switches to another competition
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, competitionId]);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(autoSaveTimerRef.current);
+      clearTimeout(savedBadgeTimerRef.current);
+    };
+  }, []);
 
   // Compute live percentages, grades, and rankings
   const computedRows = useMemo(() => {
@@ -111,9 +127,133 @@ const CompetitionResultsModal = ({
     }));
   }, [rows, maxScore]);
 
+  const buildPersistableResults = useCallback((targetRows = computedRows) => {
+    const safeMax = Math.max(1, Number(maxScore) || 100);
+    return targetRows
+      .filter((r) => r.hasScore)
+      .sort((a, b) => (a.rank || 999) - (b.rank || 999))
+      .map((r) => ({
+        studentId: r.studentId,
+        studentName: r.studentName,
+        phone: r.phone || '',
+        rawScore: r.numScore,
+        maxScore: safeMax,
+        score: r.percentage, // Keep `score` as 0-100 percentage for backward compatibility with ProgressBar
+        percentage: r.percentage,
+        grade: r.gradeInfo?.label || '',
+        rank: r.rank,
+        notes: r.notes || '',
+        whatsappSentAt: r.whatsappSentAt || null,
+      }));
+  }, [computedRows, maxScore]);
+
+  const persistResults = useCallback(async ({ silent = false } = {}) => {
+    if (!competition) return;
+    if (!silent) {
+      setFeedback({ type: '', message: '' });
+    }
+    const safeMax = Math.max(1, Number(maxScore) || 100);
+    const resultsPayload = buildPersistableResults();
+
+    const phoneUpdates = rows
+      .map((r) => {
+        const st = students.find((s) => String(s.id) === r.studentId);
+        if (st && r.phone && r.phone.trim() !== (st.phone || '').trim()) {
+          return { student: st, phone: r.phone.trim() };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    if (resultsPayload.length === 0) {
+      if (!silent) {
+        setFeedback({ type: 'warning', message: 'يرجى إدخال درجة متسابق واحد على الأقل قبل الحفظ.' });
+        return;
+      }
+      if (phoneUpdates.length === 0 && safeMax === (Number(competition.maxScore) || 100)) {
+        dirtyRef.current = false;
+        return;
+      }
+    }
+
+    dirtyRef.current = false;
+    setSaving(true);
+    setAutoSaveStatus('saving');
+    try {
+      const now = new Date().toISOString();
+      const updatedCompetition = {
+        ...competition,
+        maxScore: safeMax,
+        results: resultsPayload,
+        updatedAt: now,
+      };
+
+      const writes = [saveCompetition(updatedCompetition)];
+
+      phoneUpdates.forEach(({ student: st, phone }) => {
+        writes.push(saveStudent({ ...st, phone, updatedAt: now }));
+      });
+
+      resultsPayload.forEach((res) => {
+        writes.push(
+          saveNotification({
+            id: `comp-res-${competition.id}-${res.studentId}`,
+            title: `نتيجة مسابقة: ${competition.title}`,
+            message: `حصل الطالب ${res.studentName} على ${res.rawScore} / ${res.maxScore} (${res.percentage}%) — التقدير: ${res.grade} (${getRankLabel(res.rank)}).`,
+            type: 'competition_result',
+            studentId: res.studentId,
+            read: false,
+            date: now,
+          })
+        );
+      });
+
+      await Promise.all(writes);
+
+      if (typeof onSaved === 'function') {
+        onSaved(updatedCompetition);
+      }
+
+      setAutoSaveStatus('saved');
+      clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = setTimeout(() => {
+        setAutoSaveStatus('idle');
+      }, 2500);
+
+      if (!silent) {
+        setFeedback({
+          type: 'success',
+          message: `تم حفظ نتائج ${resultsPayload.length} متسابق بنجاح! يمكنك الآن إرسال إشعار النتيجة لكل متسابق عبر الواتساب.`,
+        });
+      }
+    } catch (error) {
+      console.error('Error saving competition results:', error);
+      dirtyRef.current = true;
+      setAutoSaveStatus('error');
+      if (!silent) {
+        setFeedback({ type: 'danger', message: 'حدث خطأ أثناء حفظ النتائج في قاعدة البيانات.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  }, [competition, maxScore, rows, students, buildPersistableResults, onSaved]);
+
+  useEffect(() => {
+    if (!show || !competition || !dirtyRef.current) return undefined;
+    clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      if (dirtyRef.current) {
+        persistResults({ silent: true });
+      }
+    }, 850);
+    return () => clearTimeout(autoSaveTimerRef.current);
+  }, [rows, maxScore, show, competition, persistResults]);
+
   if (!competition) return null;
 
   const handleRowChange = (studentId, field, value) => {
+    dirtyRef.current = true;
+    setAutoSaveStatus('idle');
     setRows((prev) =>
       prev.map((row) => (row.studentId === studentId ? { ...row, [field]: value } : row))
     );
@@ -137,87 +277,9 @@ const CompetitionResultsModal = ({
     }
   };
 
-  const buildPersistableResults = (targetRows = computedRows) => {
-    const safeMax = Math.max(1, Number(maxScore) || 100);
-    return targetRows
-      .filter((r) => r.hasScore)
-      .sort((a, b) => (a.rank || 999) - (b.rank || 999))
-      .map((r) => ({
-        studentId: r.studentId,
-        studentName: r.studentName,
-        phone: r.phone || '',
-        rawScore: r.numScore,
-        maxScore: safeMax,
-        score: r.percentage, // Keep `score` as 0-100 percentage for backward compatibility with ProgressBar
-        percentage: r.percentage,
-        grade: r.gradeInfo?.label || '',
-        rank: r.rank,
-        notes: r.notes || '',
-        whatsappSentAt: r.whatsappSentAt || null,
-      }));
-  };
-
   const handleSaveResults = async () => {
-    setFeedback({ type: '', message: '' });
-    const safeMax = Math.max(1, Number(maxScore) || 100);
-    const resultsPayload = buildPersistableResults();
-
-    if (resultsPayload.length === 0) {
-      setFeedback({ type: 'warning', message: 'يرجى إدخال درجة متسابق واحد على الأقل قبل الحفظ.' });
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const now = new Date().toISOString();
-      const updatedCompetition = {
-        ...competition,
-        maxScore: safeMax,
-        results: resultsPayload,
-        updatedAt: now,
-      };
-
-      await saveCompetition(updatedCompetition);
-
-      // Update any newly added phone numbers back to student records
-      const phoneUpdates = rows
-        .map((r) => {
-          const st = students.find((s) => String(s.id) === r.studentId);
-          if (st && r.phone && r.phone.trim() !== (st.phone || '').trim()) {
-            return saveStudent({ ...st, phone: r.phone.trim(), updatedAt: now });
-          }
-          return null;
-        })
-        .filter(Boolean);
-
-      // Create in-app result notifications
-      const notifWrites = resultsPayload.map((res) =>
-        saveNotification({
-          id: `comp-res-${competition.id}-${res.studentId}`,
-          title: `نتيجة مسابقة: ${competition.title}`,
-          message: `حصل الطالب ${res.studentName} على ${res.rawScore} / ${res.maxScore} (${res.percentage}%) — التقدير: ${res.grade} (${getRankLabel(res.rank)}).`,
-          type: 'competition_result',
-          studentId: res.studentId,
-          read: false,
-          date: now,
-        })
-      );
-
-      await Promise.all([...phoneUpdates, ...notifWrites]);
-
-      if (typeof onSaved === 'function') {
-        onSaved(updatedCompetition);
-      }
-      setFeedback({
-        type: 'success',
-        message: `تم حفظ نتائج ${resultsPayload.length} متسابق بنجاح! يمكنك الآن إرسال إشعار النتيجة لكل متسابق عبر الواتساب.`,
-      });
-    } catch (error) {
-      console.error('Error saving competition results:', error);
-      setFeedback({ type: 'danger', message: 'حدث خطأ أثناء حفظ النتائج في قاعدة البيانات.' });
-    } finally {
-      setSaving(false);
-    }
+    clearTimeout(autoSaveTimerRef.current);
+    await persistResults({ silent: false });
   };
 
   const handleSendWhatsApp = async (row) => {
@@ -345,7 +407,11 @@ const CompetitionResultsModal = ({
                   min={1}
                   max={1000}
                   value={maxScore}
-                  onChange={(e) => setMaxScore(e.target.value)}
+                  onChange={(e) => {
+                    dirtyRef.current = true;
+                    setAutoSaveStatus('idle');
+                    setMaxScore(e.target.value);
+                  }}
                 />
                 <InputGroup.Text>درجة</InputGroup.Text>
               </InputGroup>
@@ -548,9 +614,29 @@ const CompetitionResultsModal = ({
       </Modal.Body>
 
       <Modal.Footer className="d-flex justify-content-between flex-wrap gap-2">
-        <div className="small text-muted">
-          <i className="bi bi-info-circle me-1"></i>
-          الأرقام المصرية (مثل <code>010xxxxxxxx</code>) تُنسَّق تلقائياً بكود الدولة <code>+20</code> لفتح الواتساب مباشرة.
+        <div className="small text-muted d-flex align-items-center gap-3 flex-wrap">
+          <span>
+            <i className="bi bi-info-circle me-1"></i>
+            الأرقام المصرية (مثل <code>010xxxxxxxx</code>) تُنسَّق تلقائياً بكود الدولة <code>+20</code>.
+          </span>
+          {autoSaveStatus === 'saving' && (
+            <span className="text-primary fw-medium">
+              <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+              جاري الحفظ التلقائي...
+            </span>
+          )}
+          {autoSaveStatus === 'saved' && (
+            <span className="text-success fw-medium">
+              <i className="bi bi-check2-circle me-1"></i>
+              تم الحفظ تلقائياً
+            </span>
+          )}
+          {autoSaveStatus === 'error' && (
+            <span className="text-danger fw-medium">
+              <i className="bi bi-exclamation-circle me-1"></i>
+              تعذر الحفظ التلقائي
+            </span>
+          )}
         </div>
         <div className="d-flex gap-2">
           <Button variant="secondary" onClick={onHide}>
@@ -558,7 +644,7 @@ const CompetitionResultsModal = ({
           </Button>
           <Button variant="primary" onClick={handleSaveResults} disabled={saving}>
             <i className="bi bi-check-circle me-1"></i>
-            {saving ? 'جاري الحفظ...' : 'حفظ جميع النتائج'}
+            {saving ? 'جاري الحفظ...' : 'حفظ الآن'}
           </Button>
         </div>
       </Modal.Footer>

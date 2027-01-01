@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Container, Row, Col, Card, Form, Button, Alert } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import {
-  getUserProfile,
+  subscribeUserProfile,
   saveUserProfile,
   saveContactMessage,
 } from '../services/firestoreService';
@@ -22,10 +22,11 @@ const FadeInUp = ({ children, delay = 0 }) => (
 
 const Contact = () => {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
+  const userId = user?.id;
   const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
     subject: '',
     message: '',
   });
@@ -36,56 +37,125 @@ const Contact = () => {
     facebook: '',
     instagram: '',
   });
+  const [socialSaveStatus, setSocialSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [showAlert, setShowAlert] = useState(false);
   const [alertVariant, setAlertVariant] = useState('success');
   const [alertMessage, setAlertMessage] = useState('');
 
-  // Load user data from Firestore if authenticated
-  useEffect(() => {
-    let active = true;
-    const loadUserSocials = async () => {
-      if (isAuthenticated && user) {
-        setFormData(prevState => ({
-          ...prevState,
-          name: user.name || '',
-          email: user.email || '',
-          phone: user.phone || '',
-        }));
+  const socialDirtyRef = useRef(false);
+  const socialTimerRef = useRef(null);
+  const savedBadgeTimerRef = useRef(null);
 
-        try {
-          const currentUser = await getUserProfile(user.id);
-          if (active && currentUser) {
-            setSocialLinks({
-              whatsapp: currentUser.whatsapp || '',
-              telegram: currentUser.telegram || '',
-              twitter: currentUser.twitter || '',
-              facebook: currentUser.facebook || '',
-              instagram: currentUser.instagram || '',
-            });
-          }
-        } catch (error) {
-          console.error('Error loading social links from Firestore:', error);
+  // Sync basic sender info when auth user changes
+  useEffect(() => {
+    if (isAuthenticated && userId) {
+      setFormData((prevState) => ({
+        ...prevState,
+        name: prevState.name || user?.name || '',
+        email: prevState.email || user?.email || '',
+        phone: prevState.phone || user?.phone || '',
+      }));
+    }
+    // Only fill defaults on auth user ID change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, userId]);
+
+  // Real-time subscription to user's social links in Firestore
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return undefined;
+
+    const unsubscribe = subscribeUserProfile(
+      userId,
+      (currentUser) => {
+        if (currentUser && !socialDirtyRef.current) {
+          setSocialLinks({
+            whatsapp: currentUser.whatsapp || '',
+            telegram: currentUser.telegram || '',
+            twitter: currentUser.twitter || '',
+            facebook: currentUser.facebook || '',
+            instagram: currentUser.instagram || '',
+          });
         }
+      },
+      (error) => {
+        console.error('Error subscribing to social links in Firestore:', error);
       }
+    );
+    return () => unsubscribe();
+  }, [isAuthenticated, userId]);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(socialTimerRef.current);
+      clearTimeout(savedBadgeTimerRef.current);
     };
-    loadUserSocials();
-    return () => { active = false; };
-  }, [isAuthenticated, user]);
+  }, []);
+
+  const persistSocialLinks = useCallback(async ({ silent = false } = {}) => {
+    if (!isAuthenticated || !userId) return;
+    socialDirtyRef.current = false;
+    setSocialSaveStatus('saving');
+    try {
+      await saveUserProfile(userId, {
+        whatsapp: socialLinks.whatsapp,
+        telegram: socialLinks.telegram,
+        twitter: socialLinks.twitter,
+        facebook: socialLinks.facebook,
+        instagram: socialLinks.instagram,
+        updatedAt: new Date().toISOString(),
+      });
+
+      setSocialSaveStatus('saved');
+      clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = setTimeout(() => setSocialSaveStatus('idle'), 2500);
+
+      if (!silent) {
+        setAlertVariant('success');
+        setAlertMessage('تم حفظ روابط التواصل الاجتماعي بنجاح!');
+        setShowAlert(true);
+        setTimeout(() => {
+          setShowAlert(false);
+        }, 5000);
+      }
+    } catch (error) {
+      console.error('Error saving social links to Firestore:', error);
+      socialDirtyRef.current = true;
+      setSocialSaveStatus('error');
+      if (!silent) {
+        setAlertVariant('danger');
+        setAlertMessage('حدث خطأ أثناء حفظ روابط التواصل الاجتماعي. يرجى المحاولة مرة أخرى.');
+        setShowAlert(true);
+      }
+    }
+  }, [isAuthenticated, userId, socialLinks]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !userId || !socialDirtyRef.current) return undefined;
+    clearTimeout(socialTimerRef.current);
+    socialTimerRef.current = setTimeout(() => {
+      if (socialDirtyRef.current) {
+        persistSocialLinks({ silent: true });
+      }
+    }, 900);
+    return () => clearTimeout(socialTimerRef.current);
+  }, [socialLinks, isAuthenticated, userId, persistSocialLinks]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: value,
-    });
+    }));
   };
 
   const handleSocialChange = (e) => {
     const { name, value } = e.target;
-    setSocialLinks({
-      ...socialLinks,
+    socialDirtyRef.current = true;
+    setSocialSaveStatus('idle');
+    setSocialLinks((prev) => ({
+      ...prev,
       [name]: value,
-    });
+    }));
   };
 
   const handleSubmit = async (e) => {
@@ -116,17 +186,18 @@ const Contact = () => {
           instagram: socialLinks.instagram,
           updatedAt: new Date().toISOString(),
         });
+        socialDirtyRef.current = false;
       }
 
       setAlertVariant('success');
       setAlertMessage('تم إرسال رسالتك وحفظها في قاعدة البيانات بنجاح! سنتواصل معك قريبًا.');
       setShowAlert(true);
 
-      setFormData({
-        ...formData,
+      setFormData((prev) => ({
+        ...prev,
         subject: '',
         message: '',
-      });
+      }));
 
       setTimeout(() => {
         setShowAlert(false);
@@ -139,32 +210,10 @@ const Contact = () => {
     }
   };
 
-  const handleSaveSocialLinks = async () => {
-    if (isAuthenticated && user?.id) {
-      try {
-        await saveUserProfile(user.id, {
-          whatsapp: socialLinks.whatsapp,
-          telegram: socialLinks.telegram,
-          twitter: socialLinks.twitter,
-          facebook: socialLinks.facebook,
-          instagram: socialLinks.instagram,
-          updatedAt: new Date().toISOString(),
-        });
-
-        setAlertVariant('success');
-        setAlertMessage('تم حفظ روابط التواصل الاجتماعي بنجاح!');
-        setShowAlert(true);
-
-        setTimeout(() => {
-          setShowAlert(false);
-        }, 5000);
-      } catch (error) {
-        console.error('Error saving social links to Firestore:', error);
-        setAlertVariant('danger');
-        setAlertMessage('حدث خطأ أثناء حفظ روابط التواصل الاجتماعي. يرجى المحاولة مرة أخرى.');
-        setShowAlert(true);
-      }
-    }
+  const handleSaveSocialLinks = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    clearTimeout(socialTimerRef.current);
+    await persistSocialLinks({ silent: false });
   };
 
   return (
@@ -468,10 +517,30 @@ const Contact = () => {
 
                     {isAuthenticated && (
                       <>
-                        <h5 className="mb-3 mt-4">روابط التواصل الاجتماعي</h5>
-                        <p className="text-muted small mb-3">أضف روابط حساباتك على وسائل التواصل الاجتماعي ليتمكن الآخرون من التواصل معك</p>
+                        <div className="d-flex justify-content-between align-items-center mt-4 mb-3 flex-wrap gap-2">
+                          <h5 className="mb-0">روابط التواصل الاجتماعي</h5>
+                          {socialSaveStatus === 'saving' && (
+                            <small className="text-muted">
+                              <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                              جاري الحفظ التلقائي...
+                            </small>
+                          )}
+                          {socialSaveStatus === 'saved' && (
+                            <small className="text-success fw-medium">
+                              <i className="bi bi-check2-circle me-1"></i>
+                              تم الحفظ تلقائياً
+                            </small>
+                          )}
+                          {socialSaveStatus === 'error' && (
+                            <small className="text-danger fw-medium">
+                              <i className="bi bi-exclamation-circle me-1"></i>
+                              تعذر الحفظ التلقائي
+                            </small>
+                          )}
+                        </div>
+                        <p className="text-muted small mb-3">أضف روابط حساباتك على وسائل التواصل الاجتماعي ليتمكن الآخرون من التواصل معك (تُحفظ تلقائياً)</p>
 
-                        <Form>
+                        <Form onSubmit={handleSaveSocialLinks}>
                           <motion.div
                             initial={{ opacity: 0, y: 20 }}
                             animate={{
@@ -766,6 +835,7 @@ const Contact = () => {
                             }}
                           >
                             <motion.button
+                              type="button"
                               className="btn w-100"
                               style={{
                                 background: 'linear-gradient(145deg, #4CAF50, #1e7b3a)',

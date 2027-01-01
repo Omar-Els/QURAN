@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Tabs, Tab, Badge, ProgressBar } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
-  getStudents,
-  getCompetitions,
+  subscribeStudents,
+  subscribeCompetitions,
   saveCompetition,
   deleteCompetition,
 } from '../services/firestoreService';
@@ -24,28 +24,44 @@ const Competitions = () => {
   const [students, setStudents] = useState([]);
   const [competitions, setCompetitions] = useState([]);
 
-  // PDF Export & Manual Results/WhatsApp Modals
-  const [pdfCompetition, setPdfCompetition] = useState(null);
+  // PDF Export & Manual Results/WhatsApp Modals (stored by ID so live snapshots stay reflected)
+  const [pdfCompetitionId, setPdfCompetitionId] = useState(null);
+  const [pdfCompetitionFallback, setPdfCompetitionFallback] = useState(null);
   const [pdfJustCreated, setPdfJustCreated] = useState(false);
-  const [resultsCompetition, setResultsCompetition] = useState(null);
+  const [resultsCompetitionId, setResultsCompetitionId] = useState(null);
+
+  const pdfCompetition = useMemo(() => {
+    if (!pdfCompetitionId) return null;
+    return competitions.find((c) => String(c.id) === String(pdfCompetitionId)) || pdfCompetitionFallback;
+  }, [competitions, pdfCompetitionId, pdfCompetitionFallback]);
+
+  const resultsCompetition = useMemo(() => {
+    if (!resultsCompetitionId) return null;
+    return competitions.find((c) => String(c.id) === String(resultsCompetitionId)) || null;
+  }, [competitions, resultsCompetitionId]);
+
+  const setPdfCompetition = (comp) => {
+    setPdfCompetitionId(comp?.id ?? null);
+    setPdfCompetitionFallback(comp || null);
+  };
+
+  const setResultsCompetition = (comp) => {
+    setResultsCompetitionId(comp?.id ?? null);
+  };
 
   useEffect(() => {
-    let active = true;
-    const loadData = async () => {
-      try {
-        const [studentsData, competitionsData] = await Promise.all([
-          getStudents(),
-          getCompetitions(),
-        ]);
-        if (!active) return;
-        setStudents(studentsData);
-        setCompetitions(competitionsData);
-      } catch (error) {
-        console.error('Error loading competitions from Firestore:', error);
-      }
+    const unsubStudents = subscribeStudents(
+      (data) => setStudents(data),
+      (error) => console.error('Error subscribing to students in Competitions:', error)
+    );
+    const unsubCompetitions = subscribeCompetitions(
+      (data) => setCompetitions(data),
+      (error) => console.error('Error subscribing to competitions in Firestore:', error)
+    );
+    return () => {
+      unsubStudents();
+      unsubCompetitions();
     };
-    loadData();
-    return () => { active = false; };
   }, []);
 
   const [showModal, setShowModal] = useState(false);
@@ -235,7 +251,6 @@ const Competitions = () => {
         };
 
         await saveCompetition(newCompetition);
-        setCompetitions(prev => [...prev, newCompetition]);
         handleCloseModal();
 
         // Automatically offer PDF exam paper export right after creating the competition
@@ -256,9 +271,6 @@ const Competitions = () => {
         };
 
         await saveCompetition(updatedCompetition);
-        setCompetitions(prev =>
-          prev.map(c => (c.id === selectedCompetition.id ? updatedCompetition : c))
-        );
         handleCloseModal();
       }
     } catch (error) {
@@ -271,7 +283,6 @@ const Competitions = () => {
     if (window.confirm(t('common.confirm'))) {
       try {
         await deleteCompetition(id);
-        setCompetitions(prev => prev.filter(competition => competition.id !== id));
       } catch (error) {
         console.error('Error deleting competition from Firestore:', error);
       }
@@ -279,10 +290,9 @@ const Competitions = () => {
   };
 
   const handleCompetitionResultsSaved = (updatedCompetition) => {
-    setCompetitions((prev) =>
-      prev.map((c) => (c.id === updatedCompetition.id ? updatedCompetition : c))
-    );
-    setResultsCompetition(updatedCompetition);
+    if (updatedCompetition?.id) {
+      setResultsCompetitionId(updatedCompetition.id);
+    }
   };
 
   return (
@@ -549,7 +559,7 @@ const Competitions = () => {
                 }
               >
                 <div className="p-3 border rounded shadow-sm" style={{ background: 'linear-gradient(135deg, #f0f7f0, #e8f4f8)' }}>
-                  <Form>
+                  <Form onSubmit={(e) => e.preventDefault()}>
                     <Form.Group className="mb-4">
                       <Form.Label className="text-dark fw-bold">
                         <i className="bi bi-award me-1 text-primary"></i>
@@ -1372,7 +1382,7 @@ const Competitions = () => {
                       <i className="bi bi-plus-circle-fill text-success me-2"></i>
                       {t('competitions.addQuestion')}
                     </h5>
-                    <Form>
+                    <Form onSubmit={(e) => { e.preventDefault(); handleAddQuestion(); }}>
                       <Form.Group className="mb-3">
                         <Form.Label className="text-dark fw-bold">
                           <i className="bi bi-chat-left-text me-1 text-primary"></i>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -10,8 +10,8 @@ import {
   HoverElement
 } from '../components/animations/AnimationUtils';
 import {
-  getStudents,
-  getTeachers,
+  subscribeStudents,
+  subscribeTeachers,
   saveStudent,
   deleteStudentCascade,
 } from '../services/firestoreService';
@@ -37,22 +37,42 @@ const Students = () => {
   const [loading, setLoading] = useState(true);
   const [teacherFilter, setTeacherFilter] = useState('all');
 
-  const loadStudents = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [list, teachersList] = await Promise.all([getStudents(), getTeachers()]);
-      setStudents(list);
-      setTeachers(teachersList);
-    } catch (error) {
-      console.error('Error loading students from Firestore:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    loadStudents();
-  }, [loadStudents]);
+    const ready = { students: false, teachers: false };
+    const markReady = (key) => {
+      ready[key] = true;
+      if (ready.students && ready.teachers) {
+        setLoading(false);
+      }
+    };
+
+    const unsubStudents = subscribeStudents(
+      (list) => {
+        setStudents(list);
+        markReady('students');
+      },
+      (err) => {
+        console.error('Students listener error:', err);
+        markReady('students');
+      }
+    );
+
+    const unsubTeachers = subscribeTeachers(
+      (list) => {
+        setTeachers(list);
+        markReady('teachers');
+      },
+      (err) => {
+        console.error('Teachers listener error:', err);
+        markReady('teachers');
+      }
+    );
+
+    return () => {
+      unsubStudents();
+      unsubTeachers();
+    };
+  }, []);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
@@ -203,7 +223,7 @@ const Students = () => {
             setSaving(false);
             return;
           }
-          const { student: createdStudent } = await createStudentAccount({
+          await createStudentAccount({
             name: trimmedName,
             email: formData.loginEmail,
             password: formData.loginPassword,
@@ -216,7 +236,6 @@ const Students = () => {
             profileImage: formData.profileImage,
             approver: user,
           });
-          setStudents((prev) => [...prev, createdStudent]);
         } else {
           const newStudent = {
             id: Date.now().toString(),
@@ -237,7 +256,6 @@ const Students = () => {
           };
 
           await saveStudent(newStudent);
-          setStudents((prev) => [...prev, newStudent]);
         }
       } else {
         const updatedStudent = {
@@ -255,7 +273,6 @@ const Students = () => {
         };
 
         await saveStudent(updatedStudent);
-        setStudents((prev) => prev.map((s) => (s.id === selectedStudent.id ? updatedStudent : s)));
       }
       handleCloseModal();
     } catch (error) {
@@ -277,7 +294,6 @@ const Students = () => {
     if (window.confirm(t('common.confirm'))) {
       try {
         await deleteStudentCascade(id);
-        setStudents(prev => prev.filter(student => student.id !== id));
 
         // تحديث Redux store
         try {
@@ -359,14 +375,13 @@ const Students = () => {
             mode={effectiveRole === 'admin' ? 'admin' : 'teacher'}
             currentUser={user}
             teachers={teachers}
-            onChanged={loadStudents}
           />
         )}
 
         <FadeInUp delay={0.2}>
           <Card className="mb-4 shadow-sm">
             <Card.Body>
-              <Form>
+              <Form onSubmit={(e) => e.preventDefault()}>
                 <Row className="g-3">
                   <Col md={effectiveRole === 'admin' ? 8 : 12}>
                     <Form.Control

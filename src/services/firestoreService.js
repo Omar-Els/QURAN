@@ -8,6 +8,7 @@ import {
   writeBatch,
   query,
   where,
+  onSnapshot,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -343,3 +344,159 @@ export const saveContactMessage = async (message) => {
   await setDoc(doc(db, 'contactMessages', docId), payload);
   return payload;
 };
+
+// ---------------- Real-Time Subscriptions (onSnapshot) ----------------
+
+const stripUserSecrets = (id, data) => {
+  const copy = { id, ...data };
+  delete copy.password;
+  delete copy.passwordHash;
+  return copy;
+};
+
+export const subscribeUsers = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'users'),
+    (snap) => {
+      onData(snap.docs.map((d) => stripUserSecrets(d.id, d.data())));
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeUsers error:', error);
+    }
+  );
+
+export const subscribeTeachers = (onData, onError) =>
+  subscribeUsers(
+    (users) => {
+      onData(
+        users.filter(
+          (u) => u.role === 'teacher' && (u.accessStatus || 'approved') === 'approved'
+        )
+      );
+    },
+    onError
+  );
+
+export const subscribeUserProfile = (uid, onData, onError) => {
+  if (!uid) return () => {};
+  return onSnapshot(
+    doc(db, 'users', String(uid)),
+    (snap) => {
+      onData(snap.exists() ? stripUserSecrets(snap.id, snap.data()) : null);
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeUserProfile error:', error);
+    }
+  );
+};
+
+export const subscribeStudents = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'students'),
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeStudents error:', error);
+    }
+  );
+
+export const subscribeStudentById = (id, onData, onError) => {
+  if (!id) return () => {};
+  return onSnapshot(
+    doc(db, 'students', String(id)),
+    (snap) => {
+      onData(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeStudentById error:', error);
+    }
+  );
+};
+
+export const subscribeStudentDetails = (studentId, onData, onError) => {
+  if (!studentId) return () => {};
+  return onSnapshot(
+    doc(db, 'studentDetails', String(studentId)),
+    (snap) => {
+      onData(snap.exists() ? snap.data() : null);
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeStudentDetails error:', error);
+    }
+  );
+};
+
+export const subscribeSessions = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'sessions'),
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeSessions error:', error);
+    }
+  );
+
+export const subscribeReviews = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'reviews'),
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeReviews error:', error);
+    }
+  );
+
+export const subscribeCompetitions = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'competitions'),
+    (snap) => {
+      onData(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((item) => item.recordType !== 'sard_project')
+      );
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeCompetitions error:', error);
+    }
+  );
+
+export const subscribeSardProjects = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'competitions'),
+    (snap) => {
+      onData(
+        snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((item) => item.recordType === 'sard_project')
+          .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      );
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeSardProjects error:', error);
+    }
+  );
+
+export const subscribeNotifications = (onData, onError) =>
+  onSnapshot(
+    collection(db, 'notifications'),
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    },
+    (error) => {
+      if (typeof onError === 'function') onError(error);
+      else console.error('subscribeNotifications error:', error);
+    }
+  );

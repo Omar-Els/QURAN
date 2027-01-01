@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
   Container,
@@ -16,10 +16,10 @@ import {
   Spinner,
 } from 'react-bootstrap';
 import {
-  getSardProjects,
+  subscribeSardProjects,
   saveSardProject,
   deleteSardProject,
-  getUsers,
+  subscribeUsers,
   saveUserProfile,
   saveNotification,
 } from '../services/firestoreService';
@@ -81,7 +81,7 @@ const SardProjects = () => {
   const isAdmin = effectiveRole === 'admin';
 
   const [projects, setProjects] = useState([]);
-  const [staffUsers, setStaffUsers] = useState([]); // approved teachers + admins
+  const [allUsers, setAllUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
@@ -134,28 +134,54 @@ const SardProjects = () => {
   // Quick Gender Selection for Teacher whose gender is not yet set
   const [savingGender, setSavingGender] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [projectsList, allUsers] = await Promise.all([getSardProjects(), getUsers()]);
-      setProjects(projectsList);
-      const activeStaff = allUsers.filter(
+  // Real-time subscriptions — never re-enter loading spinner after initial load
+  useEffect(() => {
+    const ready = { projects: false, users: false };
+    const markReady = (key) => {
+      ready[key] = true;
+      if (ready.projects && ready.users) {
+        setLoading(false);
+      }
+    };
+
+    const unsubProjects = subscribeSardProjects(
+      (list) => {
+        setProjects(list);
+        markReady('projects');
+      },
+      (error) => {
+        console.error('Error subscribing to Sard projects:', error);
+        setFeedback({ type: 'danger', message: 'تعذر تحميل مشاريع السرد من قاعدة البيانات.' });
+        markReady('projects');
+      }
+    );
+
+    const unsubUsers = subscribeUsers(
+      (list) => {
+        setAllUsers(list);
+        markReady('users');
+      },
+      (error) => {
+        console.error('Error subscribing to users in SardProjects:', error);
+        markReady('users');
+      }
+    );
+
+    return () => {
+      unsubProjects();
+      unsubUsers();
+    };
+  }, []);
+
+  const staffUsers = useMemo(
+    () =>
+      allUsers.filter(
         (u) =>
           (u.role === 'teacher' || u.role === 'admin') &&
           (u.accessStatus || 'approved') === 'approved'
-      );
-      setStaffUsers(activeStaff);
-    } catch (error) {
-      console.error('Error loading Sard projects:', error);
-      setFeedback({ type: 'danger', message: 'تعذر تحميل مشاريع السرد من قاعدة البيانات.' });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+      ),
+    [allUsers]
+  );
 
   // Separate staff strictly by gender
   const maleStaff = useMemo(
@@ -199,7 +225,6 @@ const SardProjects = () => {
             ? 'تم تسجيلك في قسم النساء لمشاريع السرد بنجاح.'
             : 'تم تسجيلك في قسم الرجال لمشاريع السرد بنجاح.',
       });
-      await loadData();
     } catch (error) {
       console.error('Error setting user gender:', error);
       setFeedback({ type: 'danger', message: 'تعذر حفظ القسم، يرجى المحاولة مرة أخرى.' });
@@ -214,7 +239,6 @@ const SardProjects = () => {
         gender: genderValue,
         updatedAt: new Date().toISOString(),
       });
-      await loadData();
     } catch (error) {
       console.error('Error assigning staff gender:', error);
     }
@@ -337,7 +361,6 @@ const SardProjects = () => {
           ? `تم تحديث مشروع السرد "${payload.title}" بنجاح.`
           : `تم إنشاء مشروع السرد "${payload.title}" بقسمي الرجال والنساء بنجاح!`,
       });
-      await loadData();
     } catch (error) {
       console.error('Error saving Sard project:', error);
       setFeedback({ type: 'danger', message: 'حدث خطأ أثناء حفظ مشروع السرد.' });
@@ -352,7 +375,6 @@ const SardProjects = () => {
     try {
       await deleteSardProject(project.id);
       setFeedback({ type: 'warning', message: `تم حذف مشروع السرد "${project.title}".` });
-      await loadData();
     } catch (error) {
       console.error('Error deleting Sard project:', error);
       setFeedback({ type: 'danger', message: 'تعذر حذف المشروع.' });
@@ -396,7 +418,6 @@ const SardProjects = () => {
       await saveSardProject(updatedProject);
       setParticipantsModal({ show: false, project: null, trackKey: 'menTrack', selectedIds: [] });
       setFeedback({ type: 'success', message: 'تم تحديث قائمة المحفظين المشاركين في القسم بنجاح.' });
-      await loadData();
     } catch (error) {
       console.error('Error updating track participants:', error);
       setFeedback({ type: 'danger', message: 'تعذر تحديث قائمة المشاركين.' });
@@ -494,7 +515,6 @@ const SardProjects = () => {
         type: 'success',
         message: `تم تسجيل جلسة السرد لـ "${reciter.name}" (${newRecitation.partsCount} جزء — ${newRecitation.rating}) بنجاح!`,
       });
-      await loadData();
     } catch (error) {
       console.error('Error saving Sard recitation:', error);
       setFeedback({ type: 'danger', message: 'حدث خطأ أثناء حفظ جلسة السرد.' });
@@ -517,7 +537,6 @@ const SardProjects = () => {
     };
     try {
       await saveSardProject(updatedProject);
-      await loadData();
     } catch (error) {
       console.error('Error deleting recitation:', error);
     }
