@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge, Alert, Spinner } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
   FadeInUp,
@@ -17,6 +17,11 @@ import {
 } from '../services/firestoreService';
 import { createStudentAccount } from '../services/authService';
 import { getEffectiveRole } from '../features/auth/authSlice';
+import {
+  pickPhoneFromContacts,
+  cleanPhoneNumber,
+  compressImageFile,
+} from '../utils/mobileHelpers';
 import AccessRequestsPanel from '../components/AccessRequestsPanel';
 
 const Students = () => {
@@ -68,10 +73,14 @@ const Students = () => {
   });
 
   const [imagePreview, setImagePreview] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [formFeedback, setFormFeedback] = useState({ type: '', message: '' });
 
   const handleCloseModal = () => {
     setShowModal(false);
     setSelectedStudent(null);
+    setFormFeedback({ type: '', message: '' });
+    setSaving(false);
     setFormData({
       name: '',
       phone: '',
@@ -89,6 +98,7 @@ const Students = () => {
 
   const handleShowAddModal = () => {
     setModalMode('add');
+    setFormFeedback({ type: '', message: '' });
     setFormData({
       name: '',
       phone: '',
@@ -106,33 +116,69 @@ const Students = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: type === 'checkbox' ? checked : value,
-    });
+    }));
   };
 
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64String = reader.result;
-        setFormData({
-          ...formData,
-          profileImage: base64String
-        });
-        setImagePreview(base64String);
-      };
-      reader.readAsDataURL(file);
+  const handlePickContact = async () => {
+    setFormFeedback({ type: '', message: '' });
+    const result = await pickPhoneFromContacts();
+    if (result.cancelled) return;
+    if (result.phone) {
+      setFormData((prev) => ({
+        ...prev,
+        phone: result.phone,
+        name: !prev.name.trim() && result.name ? result.name : prev.name,
+      }));
+      setFormFeedback({
+        type: 'success',
+        message: `تم استيراد رقم الهاتف (${result.phone}) من جهات اتصال الموبايل.`,
+      });
+    } else if (result.message) {
+      setFormFeedback({
+        type: result.supported ? 'warning' : 'info',
+        message: result.message,
+      });
+    }
+  };
+
+  const handleImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormFeedback({ type: '', message: '' });
+    try {
+      const compressed = await compressImageFile(file, { maxDimension: 480, quality: 0.78 });
+      setFormData((prev) => ({
+        ...prev,
+        profileImage: compressed,
+      }));
+      setImagePreview(compressed);
+    } catch (error) {
+      console.error('Error compressing student image:', error);
+      setFormFeedback({
+        type: 'warning',
+        message: 'تعذر معالجة الصورة المختارة. يرجى اختيار صورة أخرى.',
+      });
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFormFeedback({ type: '', message: '' });
 
+    const trimmedName = formData.name.trim();
+    if (!trimmedName) {
+      setFormFeedback({ type: 'warning', message: 'يرجى إدخال اسم الطالب.' });
+      return;
+    }
+
+    const cleanedPhone = cleanPhoneNumber(formData.phone);
     const now = new Date().toISOString();
-    const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
+    const memorizedParts = formData.memorizedParts
+      ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0))
+      : 0;
     const calculatedProgress = Math.round((memorizedParts / 30) * 100);
 
     let resolvedTeacherId = formData.teacherId || '';
@@ -145,18 +191,23 @@ const Students = () => {
       resolvedTeacherName = matchedTeacher?.name || '';
     }
 
+    setSaving(true);
     try {
       if (modalMode === 'add') {
         if (formData.grantLoginAccess) {
           if (!formData.loginEmail.trim() || !formData.loginPassword.trim() || formData.loginPassword.length < 6) {
-            alert('يرجى إدخال بريد إلكتروني صالح وكلمة مرور من 6 أحرف على الأقل لمنح الطالب صلاحية الدخول');
+            setFormFeedback({
+              type: 'warning',
+              message: 'يرجى إدخال بريد إلكتروني صالح وكلمة مرور من 6 أحرف على الأقل لمنح الطالب صلاحية الدخول.',
+            });
+            setSaving(false);
             return;
           }
           const { student: createdStudent } = await createStudentAccount({
-            name: formData.name,
+            name: trimmedName,
             email: formData.loginEmail,
             password: formData.loginPassword,
-            phone: formData.phone,
+            phone: cleanedPhone,
             age: formData.age,
             level: formData.level || 'مبتدئ',
             memorizedParts,
@@ -165,14 +216,14 @@ const Students = () => {
             profileImage: formData.profileImage,
             approver: user,
           });
-          setStudents(prev => [...prev, createdStudent]);
+          setStudents((prev) => [...prev, createdStudent]);
         } else {
           const newStudent = {
             id: Date.now().toString(),
-            name: formData.name,
-            phone: formData.phone,
+            name: trimmedName,
+            phone: cleanedPhone,
             age: formData.age ? parseInt(formData.age, 10) : '',
-            level: formData.level,
+            level: formData.level || 'مبتدئ',
             memorizedParts,
             progress: calculatedProgress,
             teacherId: resolvedTeacherId,
@@ -186,15 +237,15 @@ const Students = () => {
           };
 
           await saveStudent(newStudent);
-          setStudents(prev => [...prev, newStudent]);
+          setStudents((prev) => [...prev, newStudent]);
         }
       } else {
         const updatedStudent = {
           ...selectedStudent,
-          name: formData.name,
-          phone: formData.phone,
+          name: trimmedName,
+          phone: cleanedPhone,
           age: formData.age ? parseInt(formData.age, 10) : '',
-          level: formData.level,
+          level: formData.level || 'مبتدئ',
           memorizedParts,
           progress: calculatedProgress,
           teacherId: resolvedTeacherId,
@@ -204,16 +255,21 @@ const Students = () => {
         };
 
         await saveStudent(updatedStudent);
-        setStudents(prev => prev.map(s => (s.id === selectedStudent.id ? updatedStudent : s)));
+        setStudents((prev) => prev.map((s) => (s.id === selectedStudent.id ? updatedStudent : s)));
       }
       handleCloseModal();
     } catch (error) {
       console.error('Error saving student to Firestore:', error);
       if (error?.message === 'EMAIL_IN_USE') {
-        alert('البريد الإلكتروني مستخدم بالفعل لحساب آخر');
+        setFormFeedback({ type: 'danger', message: 'البريد الإلكتروني مستخدم بالفعل لحساب آخر.' });
       } else {
-        alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
+        setFormFeedback({
+          type: 'danger',
+          message: 'حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات. يرجى المحاولة مرة أخرى.',
+        });
       }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -419,7 +475,7 @@ const Students = () => {
                           <Badge bg="warning" text="dark">غير معيّن</Badge>
                         )}
                       </td>
-                      <td className="fw-medium">{student.phone}</td>
+                      <td className="fw-medium" dir="ltr">{student.phone || '-'}</td>
                       <td className="fw-medium">
                         {student.age ? (
                           <span className="badge bg-secondary">
@@ -625,6 +681,24 @@ const Students = () => {
               </Button>
             </Modal.Header>
             <Modal.Body>
+              {formFeedback.message && (
+                <Alert
+                  variant={formFeedback.type || 'info'}
+                  dismissible
+                  onClose={() => setFormFeedback({ type: '', message: '' })}
+                  className="mb-3"
+                >
+                  {formFeedback.message}
+                </Alert>
+              )}
+
+              {effectiveRole === 'teacher' && !isRealAdmin && (
+                <Alert variant="success" className="py-2 small mb-3">
+                  <i className="bi bi-person-badge-fill me-2"></i>
+                  سيتم تسجيل الطالب تلقائياً تحت إشراف المحفظ: <strong>{user?.name}</strong>
+                </Alert>
+              )}
+
               <Form onSubmit={handleSubmit}>
                 <motion.div
                   initial={{ opacity: 0, y: 20 }}
@@ -662,10 +736,10 @@ const Students = () => {
                           size="sm"
                           className="ms-2"
                           onClick={() => {
-                            setFormData({
-                              ...formData,
+                            setFormData((prev) => ({
+                              ...prev,
                               profileImage: null
-                            });
+                            }));
                             setImagePreview(null);
                           }}
                         >
@@ -679,7 +753,7 @@ const Students = () => {
                   <Form.Group className="mb-3">
                     <Form.Label className="fw-medium">
                       <i className="bi bi-person-fill me-1 text-success"></i>
-                      اسم الطالب
+                      اسم الطالب *
                     </Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <div className="input-group">
@@ -704,17 +778,17 @@ const Students = () => {
                   </Form.Group>
                 </motion.div>
 
-
-
                 <motion.div
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: 0.3 }}
                 >
                   <Form.Group className="mb-3">
-                    <Form.Label className="fw-medium">
-                      <i className="bi bi-telephone-fill me-1 text-success"></i>
-                      رقم الهاتف
+                    <Form.Label className="fw-medium d-flex align-items-center justify-content-between">
+                      <span>
+                        <i className="bi bi-telephone-fill me-1 text-success"></i>
+                        رقم الهاتف <span className="text-muted small">(اختياري)</span>
+                      </span>
                     </Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <div className="input-group">
@@ -722,20 +796,30 @@ const Students = () => {
                           <i className="bi bi-telephone"></i>
                         </span>
                         <Form.Control
-                          type="text"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
                           name="phone"
                           value={formData.phone}
                           onChange={handleChange}
-                          required
                           className="border-success"
-                          placeholder="أدخل رقم هاتف الطالب"
+                          placeholder="01xxxxxxxxx (أو اختر من الموبايل)"
                           dir="ltr"
                         />
+                        <Button
+                          type="button"
+                          variant="outline-success"
+                          onClick={handlePickContact}
+                          title="اختيار رقم الهاتف من جهات اتصال الموبايل"
+                        >
+                          <i className="bi bi-person-lines-fill me-1"></i>
+                          من الموبايل
+                        </Button>
                       </div>
                     </motion.div>
                     <Form.Text className="text-muted">
                       <i className="bi bi-info-circle me-1"></i>
-                      أدخل رقم هاتف الطالب أو ولي الأمر
+                      اختياري — يمكنك اختيار رقم الطالب أو ولي الأمر من جهات اتصال الموبايل أو كتابته مباشرةً
                     </Form.Text>
                   </Form.Group>
                 </motion.div>
@@ -760,7 +844,7 @@ const Students = () => {
                           name="age"
                           value={formData.age}
                           onChange={handleChange}
-                          min="5"
+                          min="3"
                           max="100"
                           className="border-success"
                           placeholder="أدخل عمر الطالب"
@@ -770,7 +854,7 @@ const Students = () => {
                     </motion.div>
                     <Form.Text className="text-muted">
                       <i className="bi bi-info-circle me-1"></i>
-                      أدخل عمر الطالب بالسنوات (من 5 إلى 100)
+                      أدخل عمر الطالب بالسنوات (من 3 إلى 100)
                     </Form.Text>
                   </Form.Group>
                 </motion.div>
@@ -865,7 +949,7 @@ const Students = () => {
                   </Form.Group>
                 </motion.div>
 
-                {effectiveRole === 'admin' && (
+                {isRealAdmin && (
                   <Form.Group className="mb-3">
                     <Form.Label className="fw-medium">
                       <i className="bi bi-person-badge-fill me-1 text-success"></i>
@@ -944,18 +1028,27 @@ const Students = () => {
                   transition={{ duration: 0.3, delay: 0.7 }}
                 >
                   <HoverElement>
-                    <Button variant="secondary" className="me-2" onClick={handleCloseModal}>
+                    <Button variant="secondary" className="me-2" onClick={handleCloseModal} disabled={saving}>
                       {t('common.cancel')}
                     </Button>
                   </HoverElement>
                   <HoverElement>
-                    <Button variant="primary" type="submit">
-                      <motion.i
-                        className="bi bi-check-circle me-2"
-                        animate={{ scale: [1, 1.2, 1] }}
-                        transition={{ duration: 1.5, repeat: Infinity }}
-                      ></motion.i>
-                      {t('common.save')}
+                    <Button variant="primary" type="submit" disabled={saving}>
+                      {saving ? (
+                        <>
+                          <Spinner animation="border" size="sm" className="me-2" />
+                          جاري الحفظ...
+                        </>
+                      ) : (
+                        <>
+                          <motion.i
+                            className="bi bi-check-circle me-2"
+                            animate={{ scale: [1, 1.2, 1] }}
+                            transition={{ duration: 1.5, repeat: Infinity }}
+                          ></motion.i>
+                          {t('common.save')}
+                        </>
+                      )}
                     </Button>
                   </HoverElement>
                 </motion.div>

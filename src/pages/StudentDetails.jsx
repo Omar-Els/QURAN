@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Container, Row, Col, Card, Button, Table, Badge, Tabs, Tab, Form, Modal } from 'react-bootstrap';
+import { Container, Row, Col, Card, Button, Table, Badge, Tabs, Tab, Form, Modal, Alert } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
   PieChart, Pie, Cell, Tooltip,
@@ -18,26 +19,37 @@ import { StudentSessions, StudentProgress, StudentNotes } from '../components/st
 import StrengthsWeaknessesEditor from '../components/student/StrengthsWeaknessesEditor';
 import {
   getStudentById,
+  getTeachers,
   saveStudent,
   getStudentDetails,
   saveStudentDetails,
   saveSession,
 } from '../services/firestoreService';
+import {
+  pickPhoneFromContacts,
+  cleanPhoneNumber,
+  compressImageFile,
+} from '../utils/mobileHelpers';
 
 const StudentDetails = ({ isEditMode = false }) => {
   const { id } = useParams();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { user } = useSelector((state) => state.auth);
+  const isRealAdmin = user?.role === 'admin';
 
   const [student, setStudent] = useState(null);
+  const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(isEditMode ? 'edit' : 'overview');
+  const [editFeedback, setEditFeedback] = useState({ type: '', message: '' });
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     age: '',
     level: '',
     memorizedParts: 0,
+    teacherId: '',
     joinDate: '',
     lastSession: '',
     nextSession: '',
@@ -74,46 +86,87 @@ const StudentDetails = ({ isEditMode = false }) => {
   // Handle form input changes
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: value,
-    });
+    }));
   };
 
-  // Handle image upload
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      // Convert image to base64 string for storage
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64String = reader.result;
-        setFormData({
-          ...formData,
-          profileImage: base64String
-        });
-        setImagePreview(base64String);
-      };
-      reader.readAsDataURL(file);
+  // Pick phone number from mobile contacts
+  const handlePickContact = async () => {
+    setEditFeedback({ type: '', message: '' });
+    const result = await pickPhoneFromContacts();
+    if (result.cancelled) return;
+    if (result.phone) {
+      setFormData((prev) => ({
+        ...prev,
+        phone: result.phone,
+      }));
+      setEditFeedback({
+        type: 'success',
+        message: `تم استيراد رقم الهاتف (${result.phone}) من جهات اتصال الموبايل.`,
+      });
+    } else if (result.message) {
+      setEditFeedback({
+        type: result.supported ? 'warning' : 'info',
+        message: result.message,
+      });
     }
+  };
+
+  // Handle image upload with automatic compression
+  const handleImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditFeedback({ type: '', message: '' });
+    try {
+      const compressed = await compressImageFile(file, { maxDimension: 480, quality: 0.78 });
+      setFormData((prev) => ({
+        ...prev,
+        profileImage: compressed,
+      }));
+      setImagePreview(compressed);
+    } catch (error) {
+      console.error('Error compressing student image:', error);
+      setEditFeedback({
+        type: 'warning',
+        message: 'تعذر معالجة الصورة المختارة. يرجى اختيار صورة أخرى.',
+      });
+    }
+  };
+
+  const handleClearImage = () => {
+    setFormData((prev) => ({ ...prev, profileImage: null }));
+    setImagePreview(null);
   };
 
   // Handle form submission
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setEditFeedback({ type: '', message: '' });
 
     const memorizedParts = formData.memorizedParts ? Math.min(30, Math.max(0, parseInt(formData.memorizedParts, 10) || 0)) : 0;
     const calculatedProgress = Math.round((memorizedParts / 30) * 100);
 
+    let resolvedTeacherId = student?.teacherId || '';
+    let resolvedTeacherName = student?.teacherName || '';
+    if (isRealAdmin) {
+      resolvedTeacherId = formData.teacherId || '';
+      const matched = teachers.find((tr) => String(tr.id) === String(resolvedTeacherId));
+      resolvedTeacherName = matched?.name || '';
+    }
+
     const updatedStudent = {
       ...student,
       id: String(id),
-      name: formData.name,
-      phone: formData.phone,
+      name: formData.name.trim(),
+      phone: cleanPhoneNumber(formData.phone),
       age: formData.age ? parseInt(formData.age, 10) : '',
       level: formData.level,
       memorizedParts,
       progress: calculatedProgress,
+      teacherId: resolvedTeacherId,
+      teacherName: resolvedTeacherName,
       joinDate: formData.joinDate || new Date().toISOString().split('T')[0],
       lastSession: formData.lastSession || '-',
       nextSession: formData.nextSession || '-',
@@ -136,7 +189,10 @@ const StudentDetails = ({ isEditMode = false }) => {
       }, 1500);
     } catch (error) {
       console.error('Error saving student details to Firestore:', error);
-      alert('حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات');
+      setEditFeedback({
+        type: 'danger',
+        message: 'حدث خطأ أثناء حفظ بيانات الطالب في قاعدة البيانات.',
+      });
     }
   };
 
@@ -283,9 +339,10 @@ const StudentDetails = ({ isEditMode = false }) => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const [foundStudent, details] = await Promise.all([
+        const [foundStudent, details, teachersList] = await Promise.all([
           getStudentById(id),
           getStudentDetails(id),
+          getTeachers(),
         ]);
 
         if (!active) return;
@@ -296,12 +353,14 @@ const StudentDetails = ({ isEditMode = false }) => {
         }
 
         setStudent(foundStudent);
+        setTeachers(teachersList || []);
         setFormData({
           name: foundStudent.name || '',
           phone: foundStudent.phone || '',
           age: foundStudent.age || '',
           level: foundStudent.level || '',
           memorizedParts: foundStudent.memorizedParts || 0,
+          teacherId: foundStudent.teacherId || '',
           joinDate: foundStudent.joinDate || new Date().toISOString().split('T')[0],
           lastSession: foundStudent.lastSession || '-',
           nextSession: foundStudent.nextSession || '-',
@@ -462,7 +521,13 @@ const StudentDetails = ({ isEditMode = false }) => {
               handleChange={handleChange}
               handleSubmit={handleSubmit}
               handleImageChange={handleImageChange}
+              handleClearImage={handleClearImage}
+              handlePickContact={handlePickContact}
               imagePreview={imagePreview}
+              teachers={teachers}
+              isRealAdmin={isRealAdmin}
+              editFeedback={editFeedback}
+              onClearFeedback={() => setEditFeedback({ type: '', message: '' })}
             />
           </Tab>
           <Tab eventKey="strengths-weaknesses" title="نقاط القوة والضعف">
@@ -995,12 +1060,34 @@ const StudentOverview = ({ student, attendanceData, strengthsWeaknesses, onEditS
 };
 
 // Student Edit Form Component
-const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChange, imagePreview }) => {
+const StudentEditForm = ({
+  formData,
+  handleChange,
+  handleSubmit,
+  handleImageChange,
+  handleClearImage,
+  handlePickContact,
+  imagePreview,
+  teachers = [],
+  isRealAdmin = false,
+  editFeedback,
+  onClearFeedback,
+}) => {
   return (
     <FadeInUp>
       <Card className="shadow">
         <Card.Body>
           <Card.Title className="border-bottom pb-3 mb-4">تعديل بيانات الطالب</Card.Title>
+          {editFeedback?.message && (
+            <Alert
+              variant={editFeedback.type || 'info'}
+              dismissible
+              onClose={onClearFeedback}
+              className="mb-3"
+            >
+              {editFeedback.message}
+            </Alert>
+          )}
           <Form onSubmit={handleSubmit}>
             <div className="text-center mb-4">
               <div className="student-image-container mx-auto mb-3">
@@ -1029,15 +1116,11 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                 </Form.Label>
                 {imagePreview && (
                   <Button
+                    type="button"
                     variant="outline-danger"
                     size="sm"
                     className="ms-2"
-                    onClick={() => {
-                      // Reset profile image
-                      const event = { target: { name: 'profileImage', value: null } };
-                      handleChange(event);
-                      // This will be handled in the parent component
-                    }}
+                    onClick={handleClearImage}
                   >
                     <i className="bi bi-trash me-1"></i>
                     حذف
@@ -1054,7 +1137,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.1 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-body fw-medium">الاسم</Form.Label>
+                    <Form.Label className="text-body fw-medium">الاسم *</Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
                       <Form.Control
                         type="text"
@@ -1084,7 +1167,7 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                         name="age"
                         value={formData.age}
                         onChange={handleChange}
-                        min="5"
+                        min="3"
                         max="100"
                         className="border-primary"
                         placeholder="أدخل عمر الطالب"
@@ -1101,21 +1184,68 @@ const StudentEditForm = ({ formData, handleChange, handleSubmit, handleImageChan
                   transition={{ duration: 0.3, delay: 0.3 }}
                 >
                   <Form.Group className="mb-4">
-                    <Form.Label className="text-body fw-medium">رقم الهاتف</Form.Label>
+                    <Form.Label className="text-body fw-medium">
+                      رقم الهاتف <span className="text-muted small">(اختياري)</span>
+                    </Form.Label>
                     <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
-                      <Form.Control
-                        type="text"
-                        name="phone"
-                        value={formData.phone}
-                        onChange={handleChange}
-                        required
-                        placeholder="أدخل رقم هاتف الطالب"
-                        className="border-primary"
-                      />
+                      <div className="input-group">
+                        <Form.Control
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          name="phone"
+                          value={formData.phone}
+                          onChange={handleChange}
+                          placeholder="01xxxxxxxxx (أو اختر من الموبايل)"
+                          className="border-primary"
+                          dir="ltr"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline-success"
+                          onClick={handlePickContact}
+                          title="اختيار رقم الهاتف من جهات اتصال الموبايل"
+                        >
+                          <i className="bi bi-person-lines-fill me-1"></i>
+                          من الموبايل
+                        </Button>
+                      </div>
                     </motion.div>
                   </Form.Group>
                 </motion.div>
               </Col>
+
+              {isRealAdmin && (
+                <Col md={6}>
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, delay: 0.35 }}
+                  >
+                    <Form.Group className="mb-4">
+                      <Form.Label className="text-body fw-medium">
+                        <i className="bi bi-person-badge-fill me-1 text-success"></i>
+                        المحفظ المسؤول
+                      </Form.Label>
+                      <motion.div whileHover={{ boxShadow: "0 0 8px rgba(76, 175, 80, 0.5)" }}>
+                        <Form.Select
+                          name="teacherId"
+                          value={formData.teacherId || ''}
+                          onChange={handleChange}
+                          className="border-primary"
+                        >
+                          <option value="">-- بدون محفظ (غير معيّن) --</option>
+                          {teachers.map((tr) => (
+                            <option key={tr.id} value={tr.id}>
+                              {tr.name}
+                            </option>
+                          ))}
+                        </Form.Select>
+                      </motion.div>
+                    </Form.Group>
+                  </motion.div>
+                </Col>
+              )}
 
               <Col md={6}>
                 <motion.div

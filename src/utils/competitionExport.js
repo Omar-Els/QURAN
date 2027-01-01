@@ -1,3 +1,5 @@
+import { normalizeArabicDigits } from './mobileHelpers';
+
 export const CATEGORY_LABELS = {
   general: 'عامة',
   one_part: 'جزء واحد',
@@ -33,7 +35,7 @@ export const getRankLabel = (rank) => {
  */
 export const formatWhatsAppPhone = (rawPhone) => {
   if (!rawPhone) return '';
-  let digits = String(rawPhone).replace(/[^\d]/g, '');
+  let digits = normalizeArabicDigits(rawPhone).replace(/[^\d]/g, '');
   if (!digits) return '';
   if (digits.startsWith('00')) {
     digits = digits.slice(2);

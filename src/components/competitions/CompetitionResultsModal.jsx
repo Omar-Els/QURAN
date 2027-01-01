@@ -22,6 +22,7 @@ import {
   buildWhatsAppResultMessage,
   buildWhatsAppUrl,
 } from '../../utils/competitionExport';
+import { pickPhoneFromContacts } from '../../utils/mobileHelpers';
 
 const CompetitionResultsModal = ({
   show,
@@ -116,6 +117,24 @@ const CompetitionResultsModal = ({
     setRows((prev) =>
       prev.map((row) => (row.studentId === studentId ? { ...row, [field]: value } : row))
     );
+  };
+
+  const handlePickContactForRow = async (studentId) => {
+    setFeedback({ type: '', message: '' });
+    const result = await pickPhoneFromContacts();
+    if (result.cancelled) return;
+    if (result.phone) {
+      handleRowChange(studentId, 'phone', result.phone);
+      setFeedback({
+        type: 'success',
+        message: `تم استيراد رقم الواتساب (${result.phone}) من جهات اتصال الموبايل.`,
+      });
+    } else if (result.message) {
+      setFeedback({
+        type: result.supported ? 'warning' : 'info',
+        message: result.message,
+      });
+    }
   };
 
   const buildPersistableResults = (targetRows = computedRows) => {
@@ -379,14 +398,24 @@ const CompetitionResultsModal = ({
                         )}
                       </td>
                       <td>
-                        <Form.Control
-                          size="sm"
-                          type="text"
-                          dir="ltr"
-                          placeholder="01xxxxxxxxx"
-                          value={row.phone}
-                          onChange={(e) => handleRowChange(row.studentId, 'phone', e.target.value)}
-                        />
+                        <InputGroup size="sm">
+                          <Form.Control
+                            type="tel"
+                            inputMode="tel"
+                            dir="ltr"
+                            placeholder="01xxxxxxxxx"
+                            value={row.phone}
+                            onChange={(e) => handleRowChange(row.studentId, 'phone', e.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline-success"
+                            onClick={() => handlePickContactForRow(row.studentId)}
+                            title="اختيار الرقم من جهات اتصال الموبايل"
+                          >
+                            <i className="bi bi-person-lines-fill"></i>
+                          </Button>
+                        </InputGroup>
                         {row.phone && hasValidPhone && (
                           <small className="text-muted d-block mt-1" dir="ltr">
                             +{formatWhatsAppPhone(row.phone)}
