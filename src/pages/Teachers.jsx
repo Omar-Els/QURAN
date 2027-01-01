@@ -386,7 +386,20 @@ const Teachers = () => {
                     return (
                       <tr key={teacher.id}>
                         <td>
-                          <div className="fw-bold">{teacher.name}</div>
+                          <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <span className="fw-bold">{teacher.name}</span>
+                            {teacher.gender === 'male' && (
+                              <Badge bg="dark" className="small">رجال</Badge>
+                            )}
+                            {teacher.gender === 'female' && (
+                              <Badge bg="warning" text="dark" className="small">نساء</Badge>
+                            )}
+                            {Number(teacher.memorizedParts) > 0 && (
+                              <Badge bg="success" className="small">
+                                حفظه: {teacher.memorizedParts} جزء
+                              </Badge>
+                            )}
+                          </div>
                           <small className="text-muted">{teacher.position || 'محفظ قرآن كريم'}</small>
                         </td>
                         <td>

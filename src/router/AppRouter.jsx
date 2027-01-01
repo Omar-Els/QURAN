@@ -16,6 +16,7 @@ import StudentDetails from '../pages/StudentDetails';
 import Schedule from '../pages/Schedule';
 import Review from '../pages/Review';
 import Competitions from '../pages/Competitions';
+import SardProjects from '../pages/SardProjects';
 import Settings from '../pages/Settings';
 import Notifications from '../pages/Notifications';
 import Profile from '../pages/Profile';
@@ -120,6 +121,14 @@ const router = createBrowserRouter([
         element: (
           <ProtectedRoute>
             <Competitions />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'sard-projects',
+        element: (
+          <ProtectedRoute allowedRoles={['admin', 'teacher']}>
+            <SardProjects />
           </ProtectedRoute>
         ),
       },

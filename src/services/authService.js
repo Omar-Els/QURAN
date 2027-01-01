@@ -14,6 +14,10 @@ import {
   saveUserProfile,
   saveStudent,
   getStudentByUser,
+  deleteStudentRecordOnly,
+  unassignTeacherStudents,
+  getStudentDetails,
+  saveStudentDetails,
   saveNotification,
 } from './firestoreService';
 
@@ -173,6 +177,7 @@ export const registerWithFirebase = async ({
   role = 'student',
   phone = '',
   age = '',
+  gender = '',
   teacherId = '',
   teacherName = '',
   position = '',
@@ -201,6 +206,7 @@ export const registerWithFirebase = async ({
     approvedAt: null,
     phone: phone || '',
     age: age ? parseInt(age, 10) : '',
+    gender: gender === 'female' ? 'female' : gender === 'male' ? 'male' : '',
     bio: '',
     position:
       position || (safeRole === 'teacher' ? 'محفظ قرآن كريم' : 'طالب تحفيظ'),
@@ -240,6 +246,7 @@ export const createTeacherAccount = async ({
   email,
   password,
   phone = '',
+  gender = '',
   position = 'محفظ قرآن كريم',
   bio = '',
   approver = null,
@@ -267,6 +274,7 @@ export const createTeacherAccount = async ({
     approvedAt: now,
     phone,
     age: '',
+    gender: gender === 'female' ? 'female' : gender === 'male' ? 'male' : '',
     bio,
     position: position || 'محفظ قرآن كريم',
     profileImage: null,
@@ -285,6 +293,7 @@ export const createStudentAccount = async ({
   password,
   phone = '',
   age = '',
+  gender = '',
   level = 'مبتدئ',
   memorizedParts = 0,
   teacherId = '',
@@ -302,6 +311,7 @@ export const createStudentAccount = async ({
   const uid = `student-${Date.now()}`;
   const passwordHash = await hashPassword(password);
   const parts = Math.min(30, Math.max(0, parseInt(memorizedParts, 10) || 0));
+  const safeGender = gender === 'female' ? 'female' : gender === 'male' ? 'male' : '';
 
   const newUser = {
     id: uid,
@@ -316,6 +326,10 @@ export const createStudentAccount = async ({
     approvedAt: now,
     phone: phone || '',
     age: age ? parseInt(age, 10) : '',
+    gender: safeGender,
+    level: level || 'مبتدئ',
+    memorizedParts: parts,
+    progress: Math.round((parts / 30) * 100),
     bio: '',
     position: 'طالب تحفيظ',
     teacherId: teacherId || '',
@@ -333,6 +347,7 @@ export const createStudentAccount = async ({
     email: normalizedEmail,
     phone: phone || '',
     age: age ? parseInt(age, 10) : '',
+    gender: safeGender,
     level: level || 'مبتدئ',
     memorizedParts: parts,
     progress: Math.round((parts / 30) * 100),
@@ -362,6 +377,7 @@ export const createUserWithRole = async ({
   password,
   role = 'student',
   phone = '',
+  gender = '',
   position = '',
   teacherId = '',
   teacherName = '',
@@ -384,6 +400,7 @@ export const createUserWithRole = async ({
       email,
       password,
       phone,
+      gender,
       teacherId: approverRole === 'teacher' ? approver?.id || '' : teacherId,
       teacherName: approverRole === 'teacher' ? approver?.name || '' : teacherName,
       approver,
@@ -396,6 +413,7 @@ export const createUserWithRole = async ({
       email,
       password,
       phone,
+      gender,
       position: position || 'محفظ قرآن كريم',
       approver,
     });
@@ -426,6 +444,7 @@ export const createUserWithRole = async ({
     approvedAt: now,
     phone: phone || '',
     age: '',
+    gender: gender === 'female' ? 'female' : gender === 'male' ? 'male' : '',
     bio: '',
     position: position || 'مدير النظام',
     teacherId: '',
@@ -461,7 +480,7 @@ const ensureAnotherActiveAdminExists = async (excludeUserId) => {
  */
 export const grantUserAccess = async (
   targetUser,
-  { role = null, teacherId = undefined, teacherName = undefined, approver }
+  { role = null, teacherId = undefined, teacherName = undefined, gender = undefined, approver }
 ) => {
   if (!approver || !targetUser) {
     throw new Error('UNAUTHORIZED');
@@ -513,6 +532,15 @@ export const grantUserAccess = async (
           : targetUser.teacherName || ''
       : '';
 
+  const resolvedGender =
+    gender !== undefined
+      ? gender === 'female'
+        ? 'female'
+        : gender === 'male'
+          ? 'male'
+          : ''
+      : targetUser.gender || '';
+
   const positionLabel =
     finalRole === 'admin'
       ? 'مدير النظام'
@@ -521,9 +549,53 @@ export const grantUserAccess = async (
         : 'طالب تحفيظ';
 
   const now = new Date().toISOString();
+
+  // 1. Check if the user currently has a record in `students` collection
+  const existingStudent = await getStudentByUser(targetUser);
+
+  // Build transferred profile fields so NOTHING is lost when moving roles
+  let carriedFields = {
+    memorizedParts: Number(targetUser.memorizedParts) || 0,
+    progress: Number(targetUser.progress) || 0,
+    level: targetUser.level || 'مبتدئ',
+    joinDate: targetUser.joinDate || (targetUser.createdAt || now).split('T')[0],
+    age: targetUser.age || '',
+    phone: targetUser.phone || '',
+    profileImage: targetUser.profileImage || null,
+    archivedStudentDetails: targetUser.archivedStudentDetails || null,
+  };
+
+  if (existingStudent) {
+    const existingDetails = await getStudentDetails(existingStudent.id).catch(() => null);
+    carriedFields = {
+      memorizedParts:
+        existingStudent.memorizedParts !== undefined
+          ? Number(existingStudent.memorizedParts) || 0
+          : carriedFields.memorizedParts,
+      progress:
+        existingStudent.progress !== undefined
+          ? Number(existingStudent.progress) || 0
+          : carriedFields.progress,
+      level: existingStudent.level || carriedFields.level,
+      joinDate: existingStudent.joinDate || carriedFields.joinDate,
+      age: existingStudent.age || carriedFields.age,
+      phone: existingStudent.phone || carriedFields.phone,
+      profileImage: existingStudent.profileImage || carriedFields.profileImage,
+      archivedStudentDetails: existingDetails || carriedFields.archivedStudentDetails,
+    };
+  }
+
+  // 2. If leaving Teacher role (Teacher -> Student or Teacher -> Admin), unassign former students
+  if (currentTargetRole === 'teacher' && finalRole !== 'teacher') {
+    await unassignTeacherStudents(targetUser.id);
+  }
+
+  // 3. Save updated user profile with full carried-over data
   const updatedProfile = {
     ...targetUser,
+    ...carriedFields,
     role: finalRole,
+    gender: resolvedGender,
     accessStatus: 'approved',
     position: positionLabel,
     teacherId: resolvedTeacherId,
@@ -536,39 +608,43 @@ export const grantUserAccess = async (
 
   await saveUserProfile(targetUser.id, updatedProfile);
 
-  // Ensure linked student record exists when granting student access
+  // 4. Sync `students` collection cleanly based on destination role:
+  //    - If destination is 'student': create/update their student doc + restore details
+  //    - If destination is 'teacher' or 'admin': REMOVE from `students` so they don't appear under Students or Teacher Assignment!
   if (finalRole === 'student') {
-    const existingStudent = await getStudentByUser(updatedProfile);
-    if (existingStudent) {
-      await saveStudent({
-        ...existingStudent,
-        userId: targetUser.id,
-        email: targetUser.email || existingStudent.email || '',
-        teacherId: resolvedTeacherId,
-        teacherName: resolvedTeacherName,
-        updatedAt: now,
-      });
-    } else {
-      await saveStudent({
-        id: `st-${Date.now()}`,
-        userId: targetUser.id,
-        name: targetUser.name,
-        email: targetUser.email || '',
-        phone: targetUser.phone || '',
-        age: targetUser.age || '',
-        level: 'مبتدئ',
-        memorizedParts: 0,
-        progress: 0,
-        teacherId: resolvedTeacherId,
-        teacherName: resolvedTeacherName,
-        lastSession: '-',
-        nextSession: '-',
-        joinDate: now.split('T')[0],
-        profileImage: targetUser.profileImage || null,
-        createdAt: now,
-        updatedAt: now,
-      });
+    const studentDocId = existingStudent?.id || `st-${Date.now()}`;
+    const studentPayload = {
+      ...(existingStudent || {}),
+      id: studentDocId,
+      userId: targetUser.id,
+      name: targetUser.name,
+      email: targetUser.email || existingStudent?.email || '',
+      phone: carriedFields.phone || '',
+      age: carriedFields.age || '',
+      gender: resolvedGender,
+      level: carriedFields.level || 'مبتدئ',
+      memorizedParts: carriedFields.memorizedParts || 0,
+      progress:
+        carriedFields.progress ||
+        Math.round(((carriedFields.memorizedParts || 0) / 30) * 100),
+      teacherId: resolvedTeacherId,
+      teacherName: resolvedTeacherName,
+      lastSession: existingStudent?.lastSession || '-',
+      nextSession: existingStudent?.nextSession || '-',
+      joinDate: carriedFields.joinDate || now.split('T')[0],
+      profileImage: carriedFields.profileImage || null,
+      createdAt: existingStudent?.createdAt || now,
+      updatedAt: now,
+    };
+
+    await saveStudent(studentPayload);
+
+    if (!existingStudent && carriedFields.archivedStudentDetails) {
+      await saveStudentDetails(studentDocId, carriedFields.archivedStudentDetails);
     }
+  } else if (existingStudent) {
+    // Promoted / moved out of Student role -> remove cleanly from `students` & `studentDetails`
+    await deleteStudentRecordOnly(existingStudent.id);
   }
 
   return stripSensitive(updatedProfile);
