@@ -61,7 +61,15 @@ export const authSlice = createSlice({
       state.error = action.payload;
     },
     updateUserProfile: (state, action) => {
-      state.user = { ...state.user, ...action.payload };
+      if (!state.user) return;
+      const nextPayload = { ...action.payload };
+      if (nextPayload.role !== undefined) {
+        nextPayload.role = normalizeRole(nextPayload.role);
+        if (nextPayload.role !== 'admin') {
+          state.viewMode = null;
+        }
+      }
+      state.user = { ...state.user, ...nextPayload };
     },
     setViewMode: (state, action) => {
       if (state.user?.role === 'admin') {

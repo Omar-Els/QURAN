@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
-import { Provider } from 'react-redux';
+import { Provider, useDispatch, useSelector } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { store, persistor } from './features/store';
+import { updateUserProfile, logout } from './features/auth/authSlice';
+import { db } from './firebase';
 import AppRouter from './router/AppRouter';
 
 // Import Bootstrap and custom styles
@@ -12,6 +15,50 @@ import './styles/tooltips.css';
 
 // Import i18n
 import i18n from './i18n';
+
+/**
+ * Keeps the authenticated user's Redux profile (role, position, accessStatus, etc.)
+ * synchronized in real time with Cloud Firestore so role changes by an Admin
+ * reflect immediately in the Navbar, routes, and Dashboard without needing re-login.
+ */
+const AuthLiveSync = () => {
+  const dispatch = useDispatch();
+  const { isAuthenticated, user } = useSelector((state) => state.auth);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return undefined;
+
+    const userRef = doc(db, 'users', String(userId));
+    const unsubscribe = onSnapshot(
+      userRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const fresh = snap.data();
+        const status = fresh.accessStatus || 'approved';
+
+        if (status === 'suspended' || status === 'rejected') {
+          dispatch(logout());
+          return;
+        }
+
+        const sanitized = { id: snap.id, ...fresh };
+        delete sanitized.password;
+        delete sanitized.passwordHash;
+        sanitized.role = sanitized.role === 'user' ? 'student' : sanitized.role || 'student';
+
+        dispatch(updateUserProfile(sanitized));
+      },
+      (error) => {
+        console.error('AuthLiveSync listener error:', error);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isAuthenticated, userId, dispatch]);
+
+  return null;
+};
 
 function App() {
   useEffect(() => {
@@ -37,6 +84,7 @@ function App() {
   return (
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
+        <AuthLiveSync />
         <AppRouter />
       </PersistGate>
     </Provider>
