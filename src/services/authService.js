@@ -650,6 +650,147 @@ export const grantUserAccess = async (
   return stripSensitive(updatedProfile);
 };
 
+/**
+ * Converts a profile-only student (exists in `students` without a `users` login account)
+ * into a full login account with role 'student', 'teacher', or 'admin', transferring their
+ * entire memorization profile cleanly.
+ */
+export const activateStudentProfileAccount = async (
+  studentRecord,
+  {
+    email,
+    password,
+    role = 'student',
+    gender = undefined,
+    teacherId = undefined,
+    teacherName = undefined,
+    approver = null,
+  }
+) => {
+  if (!approver || !studentRecord) {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const approverRole = normalizeRole(approver.role);
+  const finalRole =
+    approverRole === 'admin'
+      ? role === 'admin'
+        ? 'admin'
+        : role === 'teacher'
+          ? 'teacher'
+          : 'student'
+      : 'student';
+
+  if (approverRole === 'teacher' && role && role !== 'student') {
+    throw new Error('TEACHER_STUDENT_ONLY');
+  }
+  if (approverRole !== 'admin' && approverRole !== 'teacher') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new Error('INVALID_EMAIL');
+  }
+  const existing = await getUserByEmail(normalizedEmail);
+  if (existing) {
+    throw new Error('EMAIL_IN_USE');
+  }
+
+  const now = new Date().toISOString();
+  const uid = `${finalRole}-${Date.now()}`;
+  const passwordHash = await hashPassword(password);
+  const existingDetails = await getStudentDetails(studentRecord.id).catch(() => null);
+
+  const resolvedGender =
+    gender !== undefined
+      ? gender === 'female'
+        ? 'female'
+        : gender === 'male'
+          ? 'male'
+          : ''
+      : studentRecord.gender || '';
+
+  const resolvedTeacherId =
+    finalRole === 'student'
+      ? teacherId !== undefined
+        ? teacherId
+        : approverRole === 'teacher'
+          ? approver.id
+          : studentRecord.teacherId || ''
+      : '';
+
+  const resolvedTeacherName =
+    finalRole === 'student'
+      ? teacherName !== undefined
+        ? teacherName
+        : approverRole === 'teacher'
+          ? approver.name
+          : studentRecord.teacherName || ''
+      : '';
+
+  const positionLabel =
+    finalRole === 'admin'
+      ? 'مدير النظام'
+      : finalRole === 'teacher'
+        ? 'محفظ قرآن كريم'
+        : 'طالب تحفيظ';
+
+  const parts = Number(studentRecord.memorizedParts) || 0;
+  const progress =
+    studentRecord.progress !== undefined
+      ? Number(studentRecord.progress) || 0
+      : Math.round((parts / 30) * 100);
+
+  const newUser = {
+    id: uid,
+    name: (studentRecord.name || '').trim(),
+    email: normalizedEmail,
+    passwordHash,
+    role: finalRole,
+    requestedRole: finalRole,
+    accessStatus: 'approved',
+    approvedBy: approver.id,
+    approvedByName: approver.name || (approverRole === 'admin' ? 'مدير النظام' : 'محفظ'),
+    approvedAt: now,
+    phone: studentRecord.phone || '',
+    age: studentRecord.age || '',
+    gender: resolvedGender,
+    level: studentRecord.level || 'مبتدئ',
+    memorizedParts: parts,
+    progress,
+    joinDate: studentRecord.joinDate || now.split('T')[0],
+    bio: '',
+    position: positionLabel,
+    teacherId: resolvedTeacherId,
+    teacherName: resolvedTeacherName,
+    profileImage: studentRecord.profileImage || null,
+    archivedStudentDetails: existingDetails || null,
+    createdAt: studentRecord.createdAt || now,
+    updatedAt: now,
+    lastLogin: null,
+  };
+
+  await saveUserProfile(uid, newUser);
+
+  if (finalRole === 'student') {
+    await saveStudent({
+      ...studentRecord,
+      userId: uid,
+      email: normalizedEmail,
+      gender: resolvedGender,
+      teacherId: resolvedTeacherId,
+      teacherName: resolvedTeacherName,
+      updatedAt: now,
+    });
+  } else {
+    // Promoted to Teacher or Admin -> remove from `students` cleanly!
+    await deleteStudentRecordOnly(studentRecord.id);
+  }
+
+  return stripSensitive(newUser);
+};
+
 export const revokeUserAccess = async (targetUser, { approver, status = 'rejected' }) => {
   if (!approver || !targetUser) {
     throw new Error('UNAUTHORIZED');
