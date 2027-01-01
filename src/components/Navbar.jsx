@@ -8,6 +8,12 @@ import { motion } from 'framer-motion';
 import { logout, setViewMode, getEffectiveRole } from '../features/auth/authSlice';
 import { subscribeNotifications } from '../services/firestoreService';
 import { logoutFromFirebase } from '../services/authService';
+import {
+  getPwaInstallState,
+  subscribePwaInstall,
+  triggerPwaInstall,
+  openIosInstallGuide,
+} from '../utils/pwaInstall';
 import siteLogo from '../assets/logo.png';
 
 // مكون شارة الإشعارات
@@ -73,7 +79,21 @@ const Navbar = () => {
   const [expanded, setExpanded] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [visible, setVisible] = useState(true);
+  const [pwaState, setPwaState] = useState(getPwaInstallState);
   const lastScrollY = useRef(0);
+
+  useEffect(() => {
+    return subscribePwaInstall(setPwaState);
+  }, []);
+
+  const handleInstallApp = async () => {
+    setExpanded(false);
+    if (pwaState.canInstall) {
+      await triggerPwaInstall();
+    } else if (pwaState.isIos) {
+      openIosInstallGuide();
+    }
+  };
 
   // Handle scroll effect
   useEffect(() => {
@@ -774,6 +794,24 @@ const Navbar = () => {
             </Nav>
 
             <Nav className="py-1 align-items-lg-center gap-2">
+              {!pwaState.isStandalone && (pwaState.canInstall || pwaState.isIos) && (
+                <button
+                  type="button"
+                  onClick={handleInstallApp}
+                  className="btn btn-sm d-inline-flex align-items-center gap-1"
+                  style={{
+                    color: '#E8CF84',
+                    borderColor: 'rgba(232, 207, 132, 0.75)',
+                    backgroundColor: 'rgba(198, 161, 71, 0.1)',
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <i className="bi bi-download"></i>
+                  <span>تثبيت التطبيق</span>
+                </button>
+              )}
+
               {isRealAdmin && (
                 <NavDropdown
                   title={

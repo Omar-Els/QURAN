@@ -6,6 +6,7 @@ import { store, persistor } from './features/store';
 import { updateUserProfile, logout } from './features/auth/authSlice';
 import { db } from './firebase';
 import AppRouter from './router/AppRouter';
+import PwaManager from './components/PwaManager';
 
 // Import Bootstrap and custom styles
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -97,6 +98,7 @@ function App() {
     <Provider store={store}>
       <PersistGate loading={null} persistor={persistor}>
         <AuthLiveSync />
+        <PwaManager />
         <AppRouter />
       </PersistGate>
     </Provider>
