@@ -6,7 +6,7 @@ import { Navbar as BootstrapNavbar, Container, Nav, NavDropdown, Badge } from 'r
 import { motion } from 'framer-motion';
 
 import { logout, setViewMode, getEffectiveRole } from '../features/auth/authSlice';
-import { getNotifications } from '../services/firestoreService';
+import { subscribeNotifications } from '../services/firestoreService';
 import { logoutFromFirebase } from '../services/authService';
 import siteLogo from '../assets/logo.png';
 
@@ -15,27 +15,16 @@ const NotificationBadge = () => {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    const updateUnreadCount = async () => {
-      try {
-        const notifications = await getNotifications();
-        if (active) {
-          setUnreadCount(notifications.filter(notification => !notification.read).length);
-        }
-      } catch {
-        // Ignore transient network errors in badge polling
+    const unsubscribe = subscribeNotifications(
+      (notifications) => {
+        setUnreadCount(notifications.filter(notification => !notification.read).length);
+      },
+      () => {
+        // Ignore transient subscription errors in badge listener
       }
-    };
+    );
 
-    updateUnreadCount();
-    const intervalId = setInterval(updateUnreadCount, 30000);
-    window.addEventListener('notificationschange', updateUnreadCount);
-
-    return () => {
-      active = false;
-      clearInterval(intervalId);
-      window.removeEventListener('notificationschange', updateUnreadCount);
-    };
+    return () => unsubscribe();
   }, []);
 
   // إذا لم تكن هناك إشعارات غير مقروءة، لا تعرض الشارة

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -25,9 +25,13 @@ const AuthLiveSync = () => {
   const dispatch = useDispatch();
   const { isAuthenticated, user } = useSelector((state) => state.auth);
   const userId = user?.id;
+  const lastSyncedRef = useRef('');
 
   useEffect(() => {
-    if (!isAuthenticated || !userId) return undefined;
+    if (!isAuthenticated || !userId) {
+      lastSyncedRef.current = '';
+      return undefined;
+    }
 
     const userRef = doc(db, 'users', String(userId));
     const unsubscribe = onSnapshot(
@@ -38,6 +42,7 @@ const AuthLiveSync = () => {
         const status = fresh.accessStatus || 'approved';
 
         if (status === 'suspended' || status === 'rejected') {
+          lastSyncedRef.current = '';
           dispatch(logout());
           return;
         }
@@ -47,6 +52,10 @@ const AuthLiveSync = () => {
         delete sanitized.passwordHash;
         sanitized.role = sanitized.role === 'user' ? 'student' : sanitized.role || 'student';
 
+        const serialized = JSON.stringify(sanitized);
+        if (serialized === lastSyncedRef.current) return;
+        lastSyncedRef.current = serialized;
+
         dispatch(updateUserProfile(sanitized));
       },
       (error) => {
@@ -54,7 +63,10 @@ const AuthLiveSync = () => {
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      lastSyncedRef.current = '';
+    };
   }, [isAuthenticated, userId, dispatch]);
 
   return null;

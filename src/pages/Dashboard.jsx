@@ -26,13 +26,12 @@ import {
   FloatingElement,
 } from '../components/animations/AnimationUtils';
 import {
-  getTeachers,
-  getStudents,
-  getSessions,
-  getReviews,
-  getCompetitions,
-  getStudentByUser,
-  getStudentDetails,
+  subscribeUsers,
+  subscribeStudents,
+  subscribeSessions,
+  subscribeReviews,
+  subscribeCompetitions,
+  subscribeStudentDetails,
 } from '../services/firestoreService';
 import { getEffectiveRole, setViewMode } from '../features/auth/authSlice';
 import AccessRequestsPanel from '../components/AccessRequestsPanel';
@@ -48,22 +47,21 @@ const Dashboard = () => {
   const dispatch = useDispatch();
   const authState = useSelector((state) => state.auth);
   const { user } = authState;
+  const userId = user?.id;
+  const userEmail = user?.email;
+  const userName = user?.name;
   const effectiveRole = getEffectiveRole(authState);
   const isRealAdmin = user?.role === 'admin';
 
   const [loading, setLoading] = useState(true);
-  const [refreshTick, setRefreshTick] = useState(0);
   const [teachers, setTeachers] = useState([]);
   const [students, setStudents] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [competitions, setCompetitions] = useState([]);
-  const [studentProfile, setStudentProfile] = useState(null);
   const [studentExtraDetails, setStudentExtraDetails] = useState(null);
   const [selectedTeacherFilter, setSelectedTeacherFilter] = useState('all');
   const [currentTime, setCurrentTime] = useState(new Date());
-
-  const handleDataRefresh = () => setRefreshTick((n) => n + 1);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -72,55 +70,113 @@ const Dashboard = () => {
     return () => clearInterval(timer);
   }, []);
 
+  // Real-time listeners for all dashboard collections — never re-enter loading on updates
   useEffect(() => {
-    let active = true;
-
-    const loadDashboardData = async () => {
-      setLoading(true);
-      try {
-        const [teachersList, studentsList, savedSessions, savedReviews, savedCompetitions] = await Promise.all([
-          getTeachers(),
-          getStudents(),
-          getSessions(),
-          getReviews(),
-          getCompetitions(),
-        ]);
-
-        if (!active) return;
-
-        setTeachers(teachersList);
-        setStudents(studentsList);
-        setSessions(savedSessions);
-        setReviews(savedReviews);
-        setCompetitions(savedCompetitions);
-
-        if (effectiveRole === 'student') {
-          let linked = await getStudentByUser(user);
-          if (!linked && isRealAdmin && studentsList.length > 0) {
-            linked = studentsList[0];
-          }
-          if (active) {
-            setStudentProfile(linked || null);
-          }
-          if (linked?.id) {
-            const extra = await getStudentDetails(linked.id);
-            if (active) setStudentExtraDetails(extra);
-          } else if (active) {
-            setStudentExtraDetails(null);
-          }
-        }
-      } catch (error) {
-        console.error('Error loading dashboard data from Firestore:', error);
-      } finally {
-        if (active) setLoading(false);
+    const ready = { users: false, students: false, sessions: false, reviews: false, competitions: false };
+    const markReady = (key) => {
+      ready[key] = true;
+      if (Object.values(ready).every(Boolean)) {
+        setLoading(false);
       }
     };
 
-    loadDashboardData();
+    const unsubUsers = subscribeUsers(
+      (list) => {
+        setTeachers(
+          list.filter((u) => u.role === 'teacher' && (u.accessStatus || 'approved') === 'approved')
+        );
+        markReady('users');
+      },
+      (err) => {
+        console.error('Dashboard users listener error:', err);
+        markReady('users');
+      }
+    );
+
+    const unsubStudents = subscribeStudents(
+      (list) => {
+        setStudents(list);
+        markReady('students');
+      },
+      (err) => {
+        console.error('Dashboard students listener error:', err);
+        markReady('students');
+      }
+    );
+
+    const unsubSessions = subscribeSessions(
+      (list) => {
+        setSessions(list);
+        markReady('sessions');
+      },
+      (err) => {
+        console.error('Dashboard sessions listener error:', err);
+        markReady('sessions');
+      }
+    );
+
+    const unsubReviews = subscribeReviews(
+      (list) => {
+        setReviews(list);
+        markReady('reviews');
+      },
+      (err) => {
+        console.error('Dashboard reviews listener error:', err);
+        markReady('reviews');
+      }
+    );
+
+    const unsubCompetitions = subscribeCompetitions(
+      (list) => {
+        setCompetitions(list);
+        markReady('competitions');
+      },
+      (err) => {
+        console.error('Dashboard competitions listener error:', err);
+        markReady('competitions');
+      }
+    );
+
     return () => {
-      active = false;
+      unsubUsers();
+      unsubStudents();
+      unsubSessions();
+      unsubReviews();
+      unsubCompetitions();
     };
-  }, [user, effectiveRole, isRealAdmin, refreshTick]);
+  }, [userId, effectiveRole, isRealAdmin]);
+
+  // Derive linked student profile live from students snapshot
+  const studentProfile = useMemo(() => {
+    if (effectiveRole !== 'student') return null;
+    const emailLower = (userEmail || '').trim().toLowerCase();
+    const nameTrim = (userName || '').trim();
+    let linked =
+      students.find((s) => s.userId && userId && String(s.userId) === String(userId)) ||
+      (emailLower
+        ? students.find((s) => s.email && s.email.trim().toLowerCase() === emailLower)
+        : null) ||
+      (nameTrim ? students.find((s) => s.name && s.name.trim() === nameTrim) : null) ||
+      null;
+    if (!linked && isRealAdmin && students.length > 0) {
+      linked = students[0];
+    }
+    return linked;
+  }, [effectiveRole, students, userId, userEmail, userName, isRealAdmin]);
+
+  const studentProfileId = studentProfile?.id;
+
+  useEffect(() => {
+    if (effectiveRole !== 'student' || !studentProfileId) {
+      setStudentExtraDetails(null);
+      return undefined;
+    }
+    return subscribeStudentDetails(
+      studentProfileId,
+      (extra) => setStudentExtraDetails(extra),
+      (err) => console.error('Dashboard studentDetails listener error:', err)
+    );
+  }, [effectiveRole, studentProfileId]);
 
   // Scoped datasets depending on role (admin sees all; teacher sees own students or preview fallback)
   const scopedData = useMemo(() => {
@@ -821,7 +877,6 @@ const Dashboard = () => {
                     mode="admin"
                     currentUser={user}
                     teachers={teachers}
-                    onChanged={handleDataRefresh}
                   />
                 </FadeInUp>
 
@@ -995,7 +1050,6 @@ const Dashboard = () => {
                     mode="teacher"
                     currentUser={user}
                     teachers={teachers}
-                    onChanged={handleDataRefresh}
                   />
                 </FadeInUp>
 
@@ -1241,7 +1295,11 @@ const Dashboard = () => {
                       ) : (
                         <div className="text-center py-4">
                           <i className="bi bi-calendar-x fs-1 text-muted d-block mb-2"></i>
-                          <p className="text-muted mb-2">{t('schedule.noSessions')}</p>
+                          <p className="text-muted mb-2">
+                            {t('schedule.noSessions') === 'schedule.noSessions'
+                              ? 'لا توجد جلسات مجدولة لليوم'
+                              : t('schedule.noSessions')}
+                          </p>
                           <Button as={Link} to="/schedule" variant="outline-success" size="sm">
                             <i className="bi bi-plus-circle me-1"></i>
                             إضافة جلسة جديدة

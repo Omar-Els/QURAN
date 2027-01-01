@@ -3,37 +3,37 @@ import { useSelector } from 'react-redux';
 import { Container, Row, Col, Card, Badge, ListGroup, Button } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { getUserProfile } from '../services/firestoreService';
+import { subscribeUserProfile } from '../services/firestoreService';
 
 const Profile = () => {
   const { user } = useSelector((state) => state.auth);
-  const [userData, setUserData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const userId = user?.id;
+  const [userData, setUserData] = useState(user || null);
+  const [loading, setLoading] = useState(!user);
 
   useEffect(() => {
-    let active = true;
-    const fetchUserData = async () => {
-      setLoading(true);
-      try {
-        if (user?.id) {
-          const remoteProfile = await getUserProfile(user.id);
-          if (active) {
-            setUserData(remoteProfile || user);
-          }
-        }
-      } catch (error) {
-        console.error('Error fetching profile from Firestore:', error);
-        if (active && user) {
-          setUserData(user);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
+    if (!userId) {
+      setUserData(null);
+      setLoading(false);
+      return undefined;
+    }
 
-    fetchUserData();
-    return () => { active = false; };
-  }, [user]);
+    const unsubscribe = subscribeUserProfile(
+      userId,
+      (remoteProfile) => {
+        if (remoteProfile) {
+          setUserData(remoteProfile);
+        }
+        setLoading(false);
+      },
+      (error) => {
+        console.error('Error subscribing to profile in Firestore:', error);
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [userId]);
 
   if (loading) {
     return (

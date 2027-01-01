@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
-import { getReviews, saveReview, deleteReview } from '../services/firestoreService';
+import { subscribeReviews, saveReview, deleteReview } from '../services/firestoreService';
 import { getEffectiveRole } from '../features/auth/authSlice';
 
 const SURAHS = [
@@ -49,24 +49,20 @@ const Review = () => {
   const [reviews, setReviews] = useState([]);
 
   useEffect(() => {
-    let active = true;
-    const loadReviews = async () => {
-      try {
-        const list = await getReviews();
-        if (active) {
-          setReviews(
-            list.map((review) => ({
-              ...review,
-              surah: SURAHS.find((s) => s.id === Number(review.surahId)) || SURAHS[0],
-            }))
-          );
-        }
-      } catch (error) {
-        console.error('Error loading reviews from Firestore:', error);
+    const unsubscribe = subscribeReviews(
+      (list) => {
+        setReviews(
+          list.map((review) => ({
+            ...review,
+            surah: SURAHS.find((s) => s.id === Number(review.surahId)) || SURAHS[0],
+          }))
+        );
+      },
+      (error) => {
+        console.error('Error subscribing to reviews in Firestore:', error);
       }
-    };
-    loadReviews();
-    return () => { active = false; };
+    );
+    return () => unsubscribe();
   }, []);
 
   const [showModal, setShowModal] = useState(false);
@@ -186,7 +182,6 @@ const Review = () => {
           teacherId: effectiveRole === 'teacher' ? user?.id || '' : '',
         };
         await saveReview(docPayload);
-        setReviews(prev => [...prev, { ...docPayload, surah: selectedSurah }]);
       } else {
         const docPayload = {
           id: selectedReview.id,
@@ -203,9 +198,6 @@ const Review = () => {
           teacherId: selectedReview.teacherId || (effectiveRole === 'teacher' ? user?.id || '' : ''),
         };
         await saveReview(docPayload);
-        setReviews(prev =>
-          prev.map(r => (r.id === selectedReview.id ? { ...docPayload, surah: selectedSurah } : r))
-        );
       }
 
       handleCloseModal();
@@ -219,7 +211,6 @@ const Review = () => {
     if (window.confirm(t('common.confirm'))) {
       try {
         await deleteReview(id);
-        setReviews(prev => prev.filter(review => review.id !== id));
       } catch (error) {
         console.error('Error deleting review from Firestore:', error);
       }
@@ -364,7 +355,7 @@ const Review = () => {
         >
           <Card className="mb-4 border-0 shadow-sm">
             <Card.Body>
-              <Form>
+              <Form onSubmit={(e) => e.preventDefault()}>
                 <Form.Group>
                   <div className="input-group">
                     <span className="input-group-text bg-success text-white">

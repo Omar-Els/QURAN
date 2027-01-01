@@ -1,12 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { Container, Row, Col, Card, Button, Table, Form, Modal, Badge } from 'react-bootstrap';
 import { motion } from 'framer-motion';
 import {
-  getStudents,
-  getTeachers,
-  getSessions,
+  subscribeStudents,
+  subscribeTeachers,
+  subscribeSessions,
   saveSession,
   deleteSession,
   saveStudent,
@@ -22,69 +22,86 @@ const Schedule = () => {
 
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
-  const [sessions, setSessions] = useState([]);
+  const [rawSessions, setRawSessions] = useState([]);
   const [teacherFilter, setTeacherFilter] = useState('all');
+  const syncedExpiredRef = useRef(new Set());
 
-  // تحميل الطلاب والمحفظين والجلسات من Cloud Firestore
+  // الاشتراك المباشر في الطلاب والمحفظين والجلسات من Cloud Firestore
   useEffect(() => {
-    let active = true;
-    const loadData = async () => {
-      try {
-        const [studentsData, teachersData, sessionsData] = await Promise.all([
-          getStudents(),
-          getTeachers(),
-          getSessions(),
-        ]);
-        if (!active) return;
+    const unsubStudents = subscribeStudents(
+      (data) => setStudents(data),
+      (error) => console.error('Error subscribing to students in Schedule:', error)
+    );
+    const unsubTeachers = subscribeTeachers(
+      (data) => setTeachers(data),
+      (error) => console.error('Error subscribing to teachers in Schedule:', error)
+    );
+    const unsubSessions = subscribeSessions(
+      (data) => setRawSessions(data),
+      (error) => console.error('Error subscribing to sessions in Schedule:', error)
+    );
 
-        setStudents(studentsData);
-        setTeachers(teachersData);
-
-        const now = new Date();
-        const normalized = [];
-        const changedSessions = [];
-
-        sessionsData.forEach((session) => {
-          const sid = session.studentId || session.student?.id;
-          const studentObj = studentsData.find((st) => String(st.id) === String(sid));
-          if (!studentObj) return;
-
-          const sessionDate = new Date(session.date);
-          let status = session.status;
-          if (status === 'upcoming' && !Number.isNaN(sessionDate.getTime()) && sessionDate < now) {
-            status = 'completed';
-            changedSessions.push({ ...session, studentId: studentObj.id, student: studentObj, status });
-          }
-
-          normalized.push({
-            ...session,
-            studentId: studentObj.id,
-            student: studentObj,
-            status,
-          });
-        });
-
-        setSessions(normalized);
-
-        // تحديث الجلسات المنتهية تلقائياً في Firestore
-        if (changedSessions.length > 0) {
-          await Promise.all(
-            changedSessions.map((s) =>
-              saveSession({
-                ...s,
-                student: { id: s.student.id, name: s.student.name },
-              })
-            )
-          );
-        }
-      } catch (error) {
-        console.error('Error loading schedule from Firestore:', error);
-      }
+    return () => {
+      unsubStudents();
+      unsubTeachers();
+      unsubSessions();
     };
-
-    loadData();
-    return () => { active = false; };
   }, []);
+
+  const sessions = useMemo(() => {
+    const now = new Date();
+    return rawSessions
+      .map((session) => {
+        const sid = session.studentId || session.student?.id;
+        const studentObj = students.find((st) => String(st.id) === String(sid));
+        if (!studentObj) return null;
+
+        const sessionDate = new Date(session.date);
+        const isExpired =
+          session.status === 'upcoming' &&
+          !Number.isNaN(sessionDate.getTime()) &&
+          sessionDate < now;
+
+        return {
+          ...session,
+          studentId: studentObj.id,
+          student: studentObj,
+          status: isExpired ? 'completed' : session.status,
+        };
+      })
+      .filter(Boolean);
+  }, [rawSessions, students]);
+
+  // تحديث الجلسات المنتهية تلقائياً في Firestore مرة واحدة فقط لكل جلسة
+  useEffect(() => {
+    if (students.length === 0 || rawSessions.length === 0) return;
+    const now = new Date();
+    const toComplete = [];
+
+    rawSessions.forEach((session) => {
+      if (session.status !== 'upcoming') return;
+      if (syncedExpiredRef.current.has(session.id)) return;
+      const sid = session.studentId || session.student?.id;
+      const studentObj = students.find((st) => String(st.id) === String(sid));
+      if (!studentObj) return;
+      const sessionDate = new Date(session.date);
+      if (!Number.isNaN(sessionDate.getTime()) && sessionDate < now) {
+        syncedExpiredRef.current.add(session.id);
+        toComplete.push({
+          ...session,
+          studentId: studentObj.id,
+          student: { id: studentObj.id, name: studentObj.name },
+          status: 'completed',
+        });
+      }
+    });
+
+    if (toComplete.length > 0) {
+      Promise.all(toComplete.map((s) => saveSession(s))).catch((error) => {
+        console.error('Error auto-completing expired sessions:', error);
+      });
+    }
+  }, [rawSessions, students]);
 
   const [showModal, setShowModal] = useState(false);
   const [modalMode, setModalMode] = useState('add'); // 'add' or 'edit'
@@ -212,7 +229,6 @@ const Schedule = () => {
         await Promise.all(
           newSessions.map((s) => saveSession({ ...s, student: studentSummary }))
         );
-        setSessions(prev => [...prev, ...newSessions]);
 
         if (formData.status === 'upcoming') {
           await saveStudent({ ...selectedStudent, nextSession: formData.date, updatedAt: new Date().toISOString() });
@@ -232,7 +248,6 @@ const Schedule = () => {
         };
 
         await saveSession({ ...updatedSession, student: studentSummary });
-        setSessions(prev => prev.map(s => (s.id === selectedSession.id ? updatedSession : s)));
 
         if (formData.status === 'completed' && selectedSession.status !== 'completed') {
           await saveStudent({ ...selectedStudent, lastSession: formData.date, updatedAt: new Date().toISOString() });
@@ -250,7 +265,6 @@ const Schedule = () => {
     if (window.confirm(t('common.confirm'))) {
       try {
         await deleteSession(id);
-        setSessions(prev => prev.filter(session => session.id !== id));
       } catch (error) {
         console.error('Error deleting session from Firestore:', error);
       }
@@ -354,7 +368,7 @@ const Schedule = () => {
 
         <Card className="mb-4">
           <Card.Body>
-            <Form>
+            <Form onSubmit={(e) => e.preventDefault()}>
               <Row className="g-3">
                 <Col md={effectiveRole === 'admin' ? 6 : 12}>
                   <Form.Group>

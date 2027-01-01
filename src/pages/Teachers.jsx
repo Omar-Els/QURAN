@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import {
   Container,
@@ -17,11 +17,12 @@ import {
 } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { toast } from 'react-toastify';
 import {
-  getTeachers,
-  getStudents,
-  getSessions,
-  getReviews,
+  subscribeTeachers,
+  subscribeStudents,
+  subscribeSessions,
+  subscribeReviews,
   saveStudent,
   deleteUserProfile,
 } from '../services/firestoreService';
@@ -51,40 +52,86 @@ const Teachers = () => {
   });
 
   // Inspect teacher work modal
-  const [selectedTeacher, setSelectedTeacher] = useState(null);
+  const [selectedTeacherId, setSelectedTeacherId] = useState(null);
   const [showInspectModal, setShowInspectModal] = useState(false);
 
   // Delete confirmation modal
   const [teacherToDelete, setTeacherToDelete] = useState(null);
 
-  // Quick student assignment state: { [studentId]: teacherId }
-  const [assignSelections, setAssignSelections] = useState({});
-  const [assigningId, setAssigningId] = useState(null);
+  // Auto-save inline status per student assignment row
+  const [assignStatus, setAssignStatus] = useState({}); // { [studentId]: 'saving' | 'saved' | 'error' }
+  const assignTimersRef = useRef({});
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [teachersList, studentsList, sessionsList, reviewsList] = await Promise.all([
-        getTeachers(),
-        getStudents(),
-        getSessions(),
-        getReviews(),
-      ]);
-      setTeachers(teachersList);
-      setStudents(studentsList);
-      setSessions(sessionsList);
-      setReviews(reviewsList);
-    } catch (error) {
-      console.error('Error loading teachers management data:', error);
-      setFeedback({ type: 'danger', message: 'حدث خطأ أثناء تحميل بيانات المحفظين من قاعدة البيانات' });
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    const timers = assignTimersRef.current;
+    return () => Object.values(timers).forEach((t) => clearTimeout(t));
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const ready = { teachers: false, students: false, sessions: false, reviews: false };
+    const markReady = (k) => {
+      ready[k] = true;
+      if (Object.values(ready).every(Boolean)) {
+        setLoading(false);
+      }
+    };
+
+    const unsubTeachers = subscribeTeachers(
+      (list) => {
+        setTeachers(list);
+        markReady('teachers');
+      },
+      (err) => {
+        console.error('Teachers listener error:', err);
+        markReady('teachers');
+      }
+    );
+
+    const unsubStudents = subscribeStudents(
+      (list) => {
+        setStudents(list);
+        markReady('students');
+      },
+      (err) => {
+        console.error('Students listener error:', err);
+        markReady('students');
+      }
+    );
+
+    const unsubSessions = subscribeSessions(
+      (list) => {
+        setSessions(list);
+        markReady('sessions');
+      },
+      (err) => {
+        console.error('Sessions listener error:', err);
+        markReady('sessions');
+      }
+    );
+
+    const unsubReviews = subscribeReviews(
+      (list) => {
+        setReviews(list);
+        markReady('reviews');
+      },
+      (err) => {
+        console.error('Reviews listener error:', err);
+        markReady('reviews');
+      }
+    );
+
+    return () => {
+      unsubTeachers();
+      unsubStudents();
+      unsubSessions();
+      unsubReviews();
+    };
+  }, []);
+
+  // Keep inspect modal synced live against Firestore teachers list
+  const selectedTeacher = selectedTeacherId
+    ? teachers.find((tr) => String(tr.id) === String(selectedTeacherId)) || null
+    : null;
 
   // Compute rich work metrics per teacher
   const getTeacherMetrics = (teacher) => {
@@ -150,8 +197,7 @@ const Teachers = () => {
         position: 'محفظ قرآن كريم',
         bio: '',
       });
-      setFeedback({ type: 'success', message: 'تم إضافة حساب المحفظ بنجاح في قاعدة البيانات' });
-      await loadData();
+      toast.success('تم إضافة حساب المحفظ بنجاح وتحديث القائمة تلقائياً');
     } catch (error) {
       if (error.message === 'EMAIL_IN_USE') {
         setFeedback({ type: 'danger', message: 'البريد الإلكتروني مستخدم بالفعل لحساب آخر' });
@@ -163,9 +209,28 @@ const Teachers = () => {
     }
   };
 
+  const markAssignStatus = (studentId, status) => {
+    if (assignTimersRef.current[studentId]) {
+      clearTimeout(assignTimersRef.current[studentId]);
+      delete assignTimersRef.current[studentId];
+    }
+    setAssignStatus((prev) => ({ ...prev, [studentId]: status }));
+    if (status === 'saved' || status === 'error') {
+      assignTimersRef.current[studentId] = setTimeout(() => {
+        setAssignStatus((prev) => {
+          const next = { ...prev };
+          delete next[studentId];
+          return next;
+        });
+        delete assignTimersRef.current[studentId];
+      }, 2500);
+    }
+  };
+
   const handleAssignStudent = async (student, targetTeacherId) => {
+    if (String(targetTeacherId || '') === String(student.teacherId || '')) return;
     const teacher = teachers.find((t) => String(t.id) === String(targetTeacherId));
-    setAssigningId(student.id);
+    markAssignStatus(student.id, 'saving');
     try {
       const updated = {
         ...student,
@@ -174,25 +239,22 @@ const Teachers = () => {
         updatedAt: new Date().toISOString(),
       };
       await saveStudent(updated);
-      setStudents((prev) => prev.map((s) => (s.id === student.id ? updated : s)));
-      setFeedback({
-        type: 'success',
-        message: teacher
-          ? `تم تعيين الطالب "${student.name}" للمحفظ "${teacher.name}" بنجاح`
-          : `تم إلغاء تعيين المحفظ للطالب "${student.name}"`,
-      });
+      markAssignStatus(student.id, 'saved');
+      toast.success(
+        teacher
+          ? `تم تعيين "${student.name}" للمحفظ "${teacher.name}" تلقائياً`
+          : `تم إلغاء تعيين المحفظ للطالب "${student.name}"`
+      );
     } catch (error) {
       console.error('Error assigning student to teacher:', error);
-      setFeedback({ type: 'danger', message: 'حدث خطأ أثناء تحديث تعيين الطالب' });
-    } finally {
-      setAssigningId(null);
+      markAssignStatus(student.id, 'error');
+      toast.error('حدث خطأ أثناء تحديث تعيين الطالب');
     }
   };
 
   const handleDeleteTeacher = async () => {
     if (!teacherToDelete) return;
     try {
-      // Unassign students linked to this teacher before deleting
       const linkedStudents = students.filter((s) => String(s.teacherId) === String(teacherToDelete.id));
       await Promise.all(
         linkedStudents.map((s) =>
@@ -200,12 +262,11 @@ const Teachers = () => {
         )
       );
       await deleteUserProfile(teacherToDelete.id);
-      setFeedback({ type: 'success', message: `تم حذف المحفظ "${teacherToDelete.name}" بنجاح` });
+      toast.success(`تم حذف المحفظ "${teacherToDelete.name}" بنجاح`);
       setTeacherToDelete(null);
-      await loadData();
     } catch (error) {
       console.error('Error deleting teacher:', error);
-      setFeedback({ type: 'danger', message: 'تعذر حذف المحفظ، يرجى المحاولة مرة أخرى' });
+      toast.error('تعذر حذف المحفظ، يرجى المحاولة مرة أخرى');
     }
   };
 
@@ -328,7 +389,6 @@ const Teachers = () => {
           mode="admin"
           currentUser={user}
           teachers={teachers}
-          onChanged={loadData}
         />
 
         {/* Teachers Table */}
@@ -442,7 +502,7 @@ const Teachers = () => {
                               size="sm"
                               variant="outline-success"
                               onClick={() => {
-                                setSelectedTeacher(teacher);
+                                setSelectedTeacherId(teacher.id);
                                 setShowInspectModal(true);
                               }}
                             >
@@ -492,15 +552,12 @@ const Teachers = () => {
                     <th>المستوى</th>
                     <th>الأجزاء</th>
                     <th>المحفظ الحالي</th>
-                    <th style={{ minWidth: '240px' }}>تعيين / تغيير المحفظ</th>
+                    <th style={{ minWidth: '240px' }}>تعيين / تغيير المحفظ (حفظ تلقائي)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {students.map((student) => {
-                    const currentVal =
-                      assignSelections[student.id] !== undefined
-                        ? assignSelections[student.id]
-                        : student.teacherId || '';
+                    const rowSt = assignStatus[student.id];
                     return (
                       <tr key={student.id}>
                         <td>
@@ -520,15 +577,13 @@ const Teachers = () => {
                           )}
                         </td>
                         <td>
-                          <InputGroup size="sm">
+                          <div className="d-flex align-items-center gap-2">
                             <Form.Select
-                              value={currentVal}
-                              onChange={(e) =>
-                                setAssignSelections((prev) => ({
-                                  ...prev,
-                                  [student.id]: e.target.value,
-                                }))
-                              }
+                              size="sm"
+                              aria-label={`تعيين محفظ للطالب ${student.name}`}
+                              value={student.teacherId || ''}
+                              disabled={rowSt === 'saving'}
+                              onChange={(e) => handleAssignStudent(student, e.target.value)}
                             >
                               <option value="">-- بدون محفظ --</option>
                               {teachers.map((t) => (
@@ -537,14 +592,19 @@ const Teachers = () => {
                                 </option>
                               ))}
                             </Form.Select>
-                            <Button
-                              variant="primary"
-                              disabled={assigningId === student.id}
-                              onClick={() => handleAssignStudent(student, currentVal)}
-                            >
-                              {assigningId === student.id ? '...' : 'حفظ'}
-                            </Button>
-                          </InputGroup>
+                            {rowSt === 'saving' && (
+                              <Spinner animation="border" size="sm" variant="primary" />
+                            )}
+                            {rowSt === 'saved' && (
+                              <small className="text-success text-nowrap">
+                                <i className="bi bi-check2-circle me-1"></i>
+                                محفوظ
+                              </small>
+                            )}
+                            {rowSt === 'error' && (
+                              <small className="text-danger text-nowrap">فشل</small>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
