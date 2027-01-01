@@ -13,11 +13,17 @@ import {
   Col,
   InputGroup,
 } from 'react-bootstrap';
-import { getUsers, getManageableUsers } from '../services/firestoreService';
+import {
+  getUsers,
+  getManageableUsers,
+  getStudents,
+  saveStudent,
+} from '../services/firestoreService';
 import {
   grantUserAccess,
   revokeUserAccess,
   createUserWithRole,
+  activateStudentProfileAccount,
 } from '../services/authService';
 import {
   pickPhoneFromContacts,
@@ -27,6 +33,7 @@ import {
 const STATUS_BADGE = {
   approved: { bg: 'success', text: undefined, label: 'مفعّل' },
   pending: { bg: 'warning', text: 'dark', label: 'بانتظار التفعيل' },
+  profile_only: { bg: 'secondary', text: undefined, label: 'ملف طالب (بدون دخول)' },
   rejected: { bg: 'danger', text: undefined, label: 'مرفوض' },
   suspended: { bg: 'danger', text: undefined, label: 'موقوف' },
 };
@@ -58,6 +65,19 @@ const AccessRequestsPanel = ({
   const [genderSelections, setGenderSelections] = useState({});
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
+  // Activate / Promote a profile-only student (assign email + password)
+  const [activateModal, setActivateModal] = useState({
+    show: false,
+    targetEntry: null,
+    targetRole: 'student',
+    teacherId: '',
+    gender: '',
+    email: '',
+    password: '',
+    submitting: false,
+    error: '',
+  });
+
   // Direct Add User Modal (Admin only: create Admin / Teacher / Student directly)
   const [showAddModal, setShowAddModal] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -78,10 +98,64 @@ const AccessRequestsPanel = ({
   const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const list = isAdminMode ? await getUsers() : await getManageableUsers();
-      setUsers(list);
+      const [userList, studentList] = await Promise.all([
+        isAdminMode ? getUsers() : getManageableUsers(),
+        getStudents(),
+      ]);
+
+      const userIdsSet = new Set(userList.map((u) => String(u.id)));
+      const userEmailsSet = new Set(
+        userList.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+      );
+
+      // Enrich student accounts with latest memorizedParts / teacher from `students`
+      const enrichedUsers = userList.map((u) => {
+        if (normalizeRole(u.role) !== 'student') return u;
+        const matchedStudent = studentList.find(
+          (st) =>
+            (st.userId && String(st.userId) === String(u.id)) ||
+            (st.email && u.email && st.email.toLowerCase() === u.email.toLowerCase())
+        );
+        if (!matchedStudent) return u;
+        return {
+          ...u,
+          memorizedParts:
+            matchedStudent.memorizedParts !== undefined
+              ? Number(matchedStudent.memorizedParts) || 0
+              : Number(u.memorizedParts) || 0,
+          teacherId: matchedStudent.teacherId || u.teacherId || '',
+          teacherName: matchedStudent.teacherName || u.teacherName || '',
+        };
+      });
+
+      // Include profile-only students (added without login accounts) so ALL students show up!
+      const unlinkedStudents = studentList
+        .filter((st) => {
+          if (st.userId && userIdsSet.has(String(st.userId))) return false;
+          const stEmail = (st.email || '').trim().toLowerCase();
+          if (stEmail && userEmailsSet.has(stEmail)) return false;
+          return true;
+        })
+        .map((st) => ({
+          id: `student-profile:${st.id}`,
+          studentDocId: st.id,
+          studentRecord: st,
+          isProfileOnly: true,
+          name: st.name || 'طالب',
+          email: st.email || '',
+          phone: st.phone || '',
+          role: 'student',
+          accessStatus: 'profile_only',
+          gender: st.gender || '',
+          teacherId: st.teacherId || '',
+          teacherName: st.teacherName || '',
+          memorizedParts: Number(st.memorizedParts) || 0,
+          level: st.level || 'مبتدئ',
+        }));
+
+      setUsers([...enrichedUsers, ...unlinkedStudents]);
     } catch (error) {
-      console.error('Error loading users for access panel:', error);
+      console.error('Error loading users and students for access panel:', error);
     } finally {
       setLoading(false);
     }
@@ -92,7 +166,7 @@ const AccessRequestsPanel = ({
   }, [loadUsers]);
 
   // Scope accounts based on role governance:
-  // - Admin manages ALL accounts: Admins, Teachers, Students, and Pending requests.
+  // - Admin manages ALL accounts + ALL registered students (with or without login).
   // - Teacher manages ONLY Students (assigned to them or unassigned pending requests).
   const scopedUsers = useMemo(() => {
     const base = isAdminMode
@@ -126,7 +200,12 @@ const AccessRequestsPanel = ({
     const map = new Map();
     teachers.forEach((tr) => map.set(String(tr.id), tr));
     users
-      .filter((u) => normalizeRole(u.role) === 'teacher' && (u.accessStatus || 'approved') === 'approved')
+      .filter(
+        (u) =>
+          !u.isProfileOnly &&
+          normalizeRole(u.role) === 'teacher' &&
+          (u.accessStatus || 'approved') === 'approved'
+      )
       .forEach((u) => map.set(String(u.id), u));
     return Array.from(map.values());
   }, [teachers, users]);
@@ -193,6 +272,102 @@ const AccessRequestsPanel = ({
     }
   };
 
+  const openActivateModal = (entry, targetRole = 'student') => {
+    const selTeacher =
+      teacherSelections[entry.id] !== undefined
+        ? teacherSelections[entry.id]
+        : entry.teacherId || '';
+    const selGender =
+      genderSelections[entry.id] !== undefined
+        ? genderSelections[entry.id]
+        : entry.gender || '';
+
+    setActivateModal({
+      show: true,
+      targetEntry: entry,
+      targetRole,
+      teacherId: selTeacher,
+      gender: selGender,
+      email: entry.email || '',
+      password: '',
+      submitting: false,
+      error: '',
+    });
+  };
+
+  const handleActivateProfileSubmit = async (e) => {
+    e.preventDefault();
+    const { targetEntry, targetRole, teacherId, gender, email, password } = activateModal;
+    if (!targetEntry?.studentRecord) return;
+
+    if (!email.trim() || password.length < 6) {
+      setActivateModal((prev) => ({
+        ...prev,
+        error: 'يرجى إدخال بريد إلكتروني صالح وكلمة مرور من 6 أحرف على الأقل.',
+      }));
+      return;
+    }
+
+    setActivateModal((prev) => ({ ...prev, submitting: true, error: '' }));
+    try {
+      let chosenTeacherId = '';
+      let chosenTeacherName = '';
+      if (targetRole === 'student') {
+        if (isAdminMode) {
+          const matched = availableTeachers.find((t) => String(t.id) === String(teacherId));
+          chosenTeacherId = matched ? matched.id : '';
+          chosenTeacherName = matched ? matched.name : '';
+        } else {
+          chosenTeacherId = currentUser?.id || '';
+          chosenTeacherName = currentUser?.name || '';
+        }
+      }
+
+      await activateStudentProfileAccount(targetEntry.studentRecord, {
+        email,
+        password,
+        role: targetRole,
+        gender,
+        teacherId: chosenTeacherId,
+        teacherName: chosenTeacherName,
+        approver: currentUser,
+      });
+
+      const roleAr = ROLE_META[targetRole]?.label || 'طالب';
+      setActivateModal({
+        show: false,
+        targetEntry: null,
+        targetRole: 'student',
+        teacherId: '',
+        gender: '',
+        email: '',
+        password: '',
+        submitting: false,
+        error: '',
+      });
+      setRoleSelections((prev) => {
+        const next = { ...prev };
+        delete next[targetEntry.id];
+        return next;
+      });
+      setFeedback({
+        type: 'success',
+        message: `تم تفعيل حساب "${targetEntry.name}" بصلاحية (${roleAr}) ونقل ملفه بالكامل بنجاح.`,
+      });
+      await loadUsers();
+      if (typeof onChanged === 'function') {
+        await onChanged();
+      }
+    } catch (error) {
+      console.error('Error activating student profile account:', error);
+      setActivateModal((prev) => ({
+        ...prev,
+        submitting: false,
+        error: translateAuthError(error),
+      }));
+    }
+  };
+
   const handleApplyRole = async (targetUser, explicitRole = null) => {
     setFeedback({ type: '', message: '' });
 
@@ -202,6 +377,62 @@ const AccessRequestsPanel = ({
 
     if (isSelf && chosenRole !== 'admin') {
       setFeedback({ type: 'warning', message: 'لا يمكنك تخفيض صلاحية حسابك الحالي.' });
+      return;
+    }
+
+    // Handle profile-only students (no login email/password yet)
+    if (targetUser.isProfileOnly) {
+      if (chosenRole !== 'student') {
+        // Promoting a profile-only student to Teacher or Admin requires login credentials
+        openActivateModal(targetUser, chosenRole);
+        return;
+      }
+
+      // Updating teacher assignment or gender section directly on the student profile
+      setBusyId(targetUser.id);
+      try {
+        const selId =
+          teacherSelections[targetUser.id] !== undefined
+            ? teacherSelections[targetUser.id]
+            : targetUser.teacherId || '';
+        const matched = availableTeachers.find((t) => String(t.id) === String(selId));
+        const chosenGender =
+          genderSelections[targetUser.id] !== undefined
+            ? genderSelections[targetUser.id]
+            : targetUser.gender || '';
+
+        await saveStudent({
+          ...targetUser.studentRecord,
+          teacherId: matched ? matched.id : '',
+          teacherName: matched ? matched.name : '',
+          gender: chosenGender,
+          updatedAt: new Date().toISOString(),
+        });
+
+        setFeedback({
+          type: 'success',
+          message: `تم تحديث بيانات الطالب "${targetUser.name}" بنجاح.`,
+        });
+        setTeacherSelections((prev) => {
+          const next = { ...prev };
+          delete next[targetUser.id];
+          return next;
+        });
+        setGenderSelections((prev) => {
+          const next = { ...prev };
+          delete next[targetUser.id];
+          return next;
+        });
+        await loadUsers();
+        if (typeof onChanged === 'function') {
+          await onChanged();
+        }
+      } catch (error) {
+        console.error('Error updating profile-only student:', error);
+        setFeedback({ type: 'danger', message: 'تعذر تحديث بيانات الطالب.' });
+      } finally {
+        setBusyId(null);
+      }
       return;
     }
 
@@ -675,7 +906,50 @@ const AccessRequestsPanel = ({
 
                       <td>
                         <div className="d-flex flex-wrap gap-1 align-items-center">
-                          {isAdminMode ? (
+                          {u.isProfileOnly ? (
+                            isAdminMode ? (
+                              <>
+                                {hasPendingChanges && (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={isBusy}
+                                    onClick={() => handleApplyRole(u, selectedRole)}
+                                  >
+                                    {isBusy ? (
+                                      <Spinner animation="border" size="sm" />
+                                    ) : (
+                                      <>
+                                        <i className="bi bi-check2-circle me-1"></i>
+                                        {selectedRole !== 'student'
+                                          ? `ترقية كـ ${ROLE_META[selectedRole]?.label}`
+                                          : 'حفظ التغيير'}
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="outline-success"
+                                  disabled={isBusy}
+                                  onClick={() => openActivateModal(u, selectedRole)}
+                                >
+                                  <i className="bi bi-key me-1"></i>
+                                  إنشاء حساب دخول
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline-success"
+                                disabled={isBusy}
+                                onClick={() => openActivateModal(u, 'student')}
+                              >
+                                <i className="bi bi-key me-1"></i>
+                                منح حساب دخول
+                              </Button>
+                            )
+                          ) : isAdminMode ? (
                             isSelf ? (
                               <>
                                 {genderChanged ? (
@@ -976,6 +1250,96 @@ const AccessRequestsPanel = ({
           </Form>
         </Modal>
       )}
+
+      {/* Modal: Activate Login / Promote a Profile-Only Student */}
+      <Modal
+        show={activateModal.show}
+        onHide={() =>
+          !activateModal.submitting &&
+          setActivateModal((prev) => ({ ...prev, show: false }))
+        }
+        centered
+        backdrop="static"
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="fw-bold">
+            <i className="bi bi-key-fill text-success me-2"></i>
+            {activateModal.targetRole === 'student'
+              ? `إنشاء حساب دخول للطالب: ${activateModal.targetEntry?.name || ''}`
+              : `ترقية "${activateModal.targetEntry?.name || ''}" إلى ${ROLE_META[activateModal.targetRole]?.label}`}
+          </Modal.Title>
+        </Modal.Header>
+        <Form onSubmit={handleActivateProfileSubmit}>
+          <Modal.Body>
+            {activateModal.error && (
+              <Alert
+                variant="danger"
+                dismissible
+                onClose={() => setActivateModal((prev) => ({ ...prev, error: '' }))}
+              >
+                {activateModal.error}
+              </Alert>
+            )}
+            <Alert variant="info" className="small">
+              <i className="bi bi-info-circle me-1"></i>
+              أدخل البريد الإلكتروني وكلمة المرور لتفعيل الدخول لهذا الحساب
+              {activateModal.targetRole !== 'student'
+                ? ' — سيتم نقل كامل ملفه (الأجزاء المحفوظة والمستوى) وإزالته من جدول الطلاب تلقائياً.'
+                : ' وربطه بملفه الحالي كما هو.'}
+            </Alert>
+
+            <Form.Group className="mb-3">
+              <Form.Label>البريد الإلكتروني *</Form.Label>
+              <Form.Control
+                type="email"
+                required
+                dir="ltr"
+                placeholder="name@example.com"
+                value={activateModal.email}
+                onChange={(e) =>
+                  setActivateModal((prev) => ({ ...prev, email: e.target.value }))
+                }
+              />
+            </Form.Group>
+
+            <Form.Group className="mb-2">
+              <Form.Label>كلمة المرور *</Form.Label>
+              <Form.Control
+                type="password"
+                required
+                minLength={6}
+                placeholder="6 أحرف على الأقل"
+                value={activateModal.password}
+                onChange={(e) =>
+                  setActivateModal((prev) => ({ ...prev, password: e.target.value }))
+                }
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button
+              variant="secondary"
+              disabled={activateModal.submitting}
+              onClick={() => setActivateModal((prev) => ({ ...prev, show: false }))}
+            >
+              إلغاء
+            </Button>
+            <Button variant="success" type="submit" disabled={activateModal.submitting}>
+              {activateModal.submitting ? (
+                <>
+                  <Spinner animation="border" size="sm" className="me-2" />
+                  جاري التفعيل...
+                </>
+              ) : (
+                <>
+                  <i className="bi bi-check-circle me-2"></i>
+                  تأكيد وتفعيل الحساب
+                </>
+              )}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
     </>
   );
 };
