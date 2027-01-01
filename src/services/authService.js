@@ -8,6 +8,7 @@ import {
 import { collection, getDocs } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import {
+  getUsers,
   getUserByEmail,
   getUserProfile,
   saveUserProfile,
@@ -89,13 +90,11 @@ export const loginWithFirebase = async (email, password, expectedRole = null) =>
     const normalizedUserRole = normalizeRole(firestoreUser.role);
     const accessStatus = firestoreUser.accessStatus || 'approved';
 
-    if (normalizedUserRole !== 'admin') {
-      if (accessStatus === 'pending') {
-        throw new Error(`ACCESS_PENDING:${normalizedUserRole}`);
-      }
-      if (accessStatus === 'rejected' || accessStatus === 'suspended') {
-        throw new Error('ACCESS_REVOKED');
-      }
+    if (accessStatus === 'rejected' || accessStatus === 'suspended') {
+      throw new Error('ACCESS_REVOKED');
+    }
+    if (normalizedUserRole !== 'admin' && accessStatus === 'pending') {
+      throw new Error(`ACCESS_PENDING:${normalizedUserRole}`);
     }
 
     if (expectedRole && normalizedUserRole !== expectedRole && normalizedUserRole !== 'admin') {
@@ -354,8 +353,110 @@ export const createStudentAccount = async ({
 };
 
 /**
- * Grants access to a user account:
- * - Admin can grant 'teacher' or 'student' access.
+ * Creates a new approved account directly with any role ('admin' | 'teacher' | 'student').
+ * Only an Admin may create 'admin' or 'teacher' accounts.
+ */
+export const createUserWithRole = async ({
+  name,
+  email,
+  password,
+  role = 'student',
+  phone = '',
+  position = '',
+  teacherId = '',
+  teacherName = '',
+  approver = null,
+}) => {
+  const approverRole = normalizeRole(approver?.role);
+  const targetRole =
+    role === 'admin' || role === 'teacher' || role === 'student' ? role : 'student';
+
+  if (approverRole === 'teacher' && targetRole !== 'student') {
+    throw new Error('TEACHER_STUDENT_ONLY');
+  }
+  if (approverRole !== 'admin' && approverRole !== 'teacher') {
+    throw new Error('UNAUTHORIZED');
+  }
+
+  if (targetRole === 'student') {
+    return createStudentAccount({
+      name,
+      email,
+      password,
+      phone,
+      teacherId: approverRole === 'teacher' ? approver?.id || '' : teacherId,
+      teacherName: approverRole === 'teacher' ? approver?.name || '' : teacherName,
+      approver,
+    });
+  }
+
+  if (targetRole === 'teacher') {
+    const teacher = await createTeacherAccount({
+      name,
+      email,
+      password,
+      phone,
+      position: position || 'محفظ قرآن كريم',
+      approver,
+    });
+    return { user: teacher, student: null };
+  }
+
+  // Creating an additional Admin account (unlimited admins supported)
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await getUserByEmail(normalizedEmail);
+  if (existing) {
+    throw new Error('EMAIL_IN_USE');
+  }
+
+  const now = new Date().toISOString();
+  const uid = `admin-${Date.now()}`;
+  const passwordHash = await hashPassword(password);
+
+  const newAdmin = {
+    id: uid,
+    name: name.trim(),
+    email: normalizedEmail,
+    passwordHash,
+    role: 'admin',
+    requestedRole: 'admin',
+    accessStatus: 'approved',
+    approvedBy: approver?.id || 'admin',
+    approvedByName: approver?.name || 'مدير النظام',
+    approvedAt: now,
+    phone: phone || '',
+    age: '',
+    bio: '',
+    position: position || 'مدير النظام',
+    teacherId: '',
+    teacherName: '',
+    profileImage: null,
+    createdAt: now,
+    updatedAt: now,
+    lastLogin: null,
+  };
+
+  await saveUserProfile(uid, newAdmin);
+  return { user: stripSensitive(newAdmin), student: null };
+};
+
+const ensureAnotherActiveAdminExists = async (excludeUserId) => {
+  const allUsers = await getUsers();
+  const otherActiveAdmins = allUsers.filter(
+    (u) =>
+      String(u.id) !== String(excludeUserId) &&
+      normalizeRole(u.role) === 'admin' &&
+      (u.accessStatus || 'approved') === 'approved'
+  );
+  if (otherActiveAdmins.length === 0) {
+    throw new Error('LAST_ADMIN_PROTECTED');
+  }
+};
+
+/**
+ * Grants or changes role/access for a user account:
+ * - Admin can assign 'admin', 'teacher', or 'student' (unlimited admins).
+ * - Admin cannot demote themselves or leave the system without an active admin.
  * - Teacher can ONLY grant 'student' access (and links the student to themselves).
  */
 export const grantUserAccess = async (
@@ -369,10 +470,6 @@ export const grantUserAccess = async (
   const approverRole = normalizeRole(approver.role);
   const currentTargetRole = normalizeRole(targetUser.role);
 
-  if (currentTargetRole === 'admin') {
-    throw new Error('UNAUTHORIZED');
-  }
-
   if (approverRole === 'teacher') {
     if (currentTargetRole !== 'student' || (role && role !== 'student')) {
       throw new Error('TEACHER_STUDENT_ONLY');
@@ -383,10 +480,20 @@ export const grantUserAccess = async (
 
   const finalRole =
     approverRole === 'admin'
-      ? role === 'teacher'
-        ? 'teacher'
-        : 'student'
+      ? role === 'admin'
+        ? 'admin'
+        : role === 'teacher'
+          ? 'teacher'
+          : 'student'
       : 'student';
+
+  // Safety guardrails for admin accounts
+  if (currentTargetRole === 'admin' && finalRole !== 'admin') {
+    if (String(targetUser.id) === String(approver.id)) {
+      throw new Error('SELF_ROLE_CHANGE_BLOCKED');
+    }
+    await ensureAnotherActiveAdminExists(targetUser.id);
+  }
 
   const resolvedTeacherId =
     finalRole === 'student'
@@ -406,12 +513,19 @@ export const grantUserAccess = async (
           : targetUser.teacherName || ''
       : '';
 
+  const positionLabel =
+    finalRole === 'admin'
+      ? 'مدير النظام'
+      : finalRole === 'teacher'
+        ? 'محفظ قرآن كريم'
+        : 'طالب تحفيظ';
+
   const now = new Date().toISOString();
   const updatedProfile = {
     ...targetUser,
     role: finalRole,
     accessStatus: 'approved',
-    position: finalRole === 'teacher' ? 'محفظ قرآن كريم' : 'طالب تحفيظ',
+    position: positionLabel,
     teacherId: resolvedTeacherId,
     teacherName: resolvedTeacherName,
     approvedBy: approver.id,
@@ -468,16 +582,20 @@ export const revokeUserAccess = async (targetUser, { approver, status = 'rejecte
   const approverRole = normalizeRole(approver.role);
   const currentTargetRole = normalizeRole(targetUser.role);
 
-  if (currentTargetRole === 'admin') {
-    throw new Error('UNAUTHORIZED');
-  }
-
   if (approverRole === 'teacher' && currentTargetRole !== 'student') {
     throw new Error('TEACHER_STUDENT_ONLY');
   }
 
   if (approverRole !== 'admin' && approverRole !== 'teacher') {
     throw new Error('UNAUTHORIZED');
+  }
+
+  if (String(targetUser.id) === String(approver.id)) {
+    throw new Error('SELF_REVOKE_BLOCKED');
+  }
+
+  if (currentTargetRole === 'admin') {
+    await ensureAnotherActiveAdminExists(targetUser.id);
   }
 
   const now = new Date().toISOString();
