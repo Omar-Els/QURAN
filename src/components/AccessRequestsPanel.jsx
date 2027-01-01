@@ -55,6 +55,7 @@ const AccessRequestsPanel = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [roleSelections, setRoleSelections] = useState({});
   const [teacherSelections, setTeacherSelections] = useState({});
+  const [genderSelections, setGenderSelections] = useState({});
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
   // Direct Add User Modal (Admin only: create Admin / Teacher / Student directly)
@@ -67,6 +68,7 @@ const AccessRequestsPanel = ({
     email: '',
     password: '',
     phone: '',
+    gender: 'male',
     role: 'admin',
     teacherId: '',
   });
@@ -236,19 +238,30 @@ const AccessRequestsPanel = ({
         }
       }
 
+      const chosenGender =
+        genderSelections[targetUser.id] !== undefined
+          ? genderSelections[targetUser.id]
+          : targetUser.gender || '';
+
       await grantUserAccess(targetUser, {
         role: chosenRole,
         teacherId: chosenTeacherId,
         teacherName: chosenTeacherName,
+        gender: chosenGender,
         approver: currentUser,
       });
 
       const roleAr = ROLE_META[chosenRole]?.label || 'طالب';
       setFeedback({
         type: 'success',
-        message: `تم تحديث حساب "${targetUser.name}" بنجاح ليصبح بصلاحية (${roleAr}) ومفعّلاً.`,
+        message: `تم تحديث حساب "${targetUser.name}" بنجاح ليصبح بصلاحية (${roleAr}) ونقل ملفه بالكامل.`,
       });
       setRoleSelections((prev) => {
+        const next = { ...prev };
+        delete next[targetUser.id];
+        return next;
+      });
+      setGenderSelections((prev) => {
         const next = { ...prev };
         delete next[targetUser.id];
         return next;
@@ -340,6 +353,7 @@ const AccessRequestsPanel = ({
         email: newAccount.email,
         password: newAccount.password,
         phone: cleanPhoneNumber(newAccount.phone),
+        gender: newAccount.gender,
         role: newAccount.role,
         teacherId: newAccount.role === 'student' ? matchedTeacher?.id || '' : '',
         teacherName: newAccount.role === 'student' ? matchedTeacher?.name || '' : '',
@@ -353,6 +367,7 @@ const AccessRequestsPanel = ({
         email: '',
         password: '',
         phone: '',
+        gender: 'male',
         role: 'admin',
         teacherId: '',
       });
@@ -511,6 +526,7 @@ const AccessRequestsPanel = ({
                   <th>المستخدم</th>
                   <th>الحالة</th>
                   <th>{isAdminMode ? 'الدور (طالب / محفظ / مدير)' : 'الصفة'}</th>
+                  {isAdminMode && <th>القسم (رجال / نساء)</th>}
                   {isAdminMode && <th>المحفظ المسؤول (للطالب)</th>}
                   <th>الإجراء</th>
                 </tr>
@@ -528,11 +544,16 @@ const AccessRequestsPanel = ({
                     teacherSelections[u.id] !== undefined
                       ? teacherSelections[u.id]
                       : u.teacherId || '';
+                  const currentSelGender =
+                    genderSelections[u.id] !== undefined
+                      ? genderSelections[u.id]
+                      : u.gender || '';
                   const roleChanged = selectedRole !== savedRole;
                   const teacherChanged =
                     selectedRole === 'student' &&
                     String(currentSelTeacher || '') !== String(u.teacherId || '');
-                  const hasPendingChanges = roleChanged || teacherChanged;
+                  const genderChanged = String(currentSelGender || '') !== String(u.gender || '');
+                  const hasPendingChanges = roleChanged || teacherChanged || genderChanged;
 
                   return (
                     <tr key={u.id}>
@@ -542,6 +563,12 @@ const AccessRequestsPanel = ({
                           {isSelf && (
                             <Badge bg="warning" text="dark" className="small">
                               أنت
+                            </Badge>
+                          )}
+                          {Number(u.memorizedParts) > 0 && (
+                            <Badge bg="success" className="small">
+                              <i className="bi bi-book-half me-1"></i>
+                              {u.memorizedParts} جزء
                             </Badge>
                           )}
                         </div>
@@ -564,7 +591,7 @@ const AccessRequestsPanel = ({
                         )}
                       </td>
 
-                      <td style={{ minWidth: isAdminMode ? '165px' : '90px' }}>
+                      <td style={{ minWidth: isAdminMode ? '160px' : '90px' }}>
                         {isAdminMode ? (
                           <div>
                             <Form.Select
@@ -599,7 +626,28 @@ const AccessRequestsPanel = ({
                       </td>
 
                       {isAdminMode && (
-                        <td style={{ minWidth: '185px' }}>
+                        <td style={{ minWidth: '135px' }}>
+                          <Form.Select
+                            size="sm"
+                            aria-label={`قسم ${u.name}`}
+                            value={currentSelGender}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              setGenderSelections((prev) => ({
+                                ...prev,
+                                [u.id]: e.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">-- غير محدد --</option>
+                            <option value="male">رجال</option>
+                            <option value="female">نساء</option>
+                          </Form.Select>
+                        </td>
+                      )}
+
+                      {isAdminMode && (
+                        <td style={{ minWidth: '175px' }}>
                           {selectedRole === 'student' ? (
                             <Form.Select
                               size="sm"
@@ -629,10 +677,23 @@ const AccessRequestsPanel = ({
                         <div className="d-flex flex-wrap gap-1 align-items-center">
                           {isAdminMode ? (
                             isSelf ? (
-                              <Badge bg="secondary" className="py-2 px-2">
-                                <i className="bi bi-shield-check me-1"></i>
-                                حسابك محمي
-                              </Badge>
+                              <>
+                                {genderChanged ? (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={isBusy}
+                                    onClick={() => handleApplyRole(u, 'admin')}
+                                  >
+                                    حفظ القسم
+                                  </Button>
+                                ) : (
+                                  <Badge bg="secondary" className="py-2 px-2">
+                                    <i className="bi bi-shield-check me-1"></i>
+                                    حسابك محمي
+                                  </Badge>
+                                )}
+                              </>
                             ) : status !== 'approved' ? (
                               <>
                                 <Button
@@ -668,7 +729,7 @@ const AccessRequestsPanel = ({
                                   ) : (
                                     <>
                                       <i className="bi bi-check2-circle me-1"></i>
-                                      {hasPendingChanges ? 'حفظ الدور' : 'مطبّق'}
+                                      {hasPendingChanges ? 'حفظ التغيير' : 'مطبّق'}
                                     </>
                                   )}
                                 </Button>
@@ -846,6 +907,29 @@ const AccessRequestsPanel = ({
                     من الموبايل
                   </Button>
                 </InputGroup>
+              </Form.Group>
+
+              <Form.Group className="mb-3">
+                <Form.Label>القسم (لمشاريع السرد والحلقات)</Form.Label>
+                <Row className="g-2">
+                  {[
+                    { id: 'male', label: 'قسم الرجال', icon: 'bi-person-standing' },
+                    { id: 'female', label: 'قسم النساء', icon: 'bi-person-standing-dress' },
+                  ].map((g) => (
+                    <Col xs={6} key={g.id}>
+                      <button
+                        type="button"
+                        onClick={() => setNewAccount((prev) => ({ ...prev, gender: g.id }))}
+                        className={`btn btn-sm w-100 py-2 ${
+                          newAccount.gender === g.id ? 'btn-success text-white' : 'btn-outline-success'
+                        }`}
+                      >
+                        <i className={`bi ${g.icon} me-1`}></i>
+                        {g.label}
+                      </button>
+                    </Col>
+                  ))}
+                </Row>
               </Form.Group>
 
               {newAccount.role === 'student' && (

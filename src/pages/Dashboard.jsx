@@ -1114,6 +1114,18 @@ const Dashboard = () => {
                       </Link>
                     </Col>
                     <Col xs={6} md={3}>
+                      <Link to="/sard-projects" className="text-decoration-none">
+                        <Card className="text-center h-100 border-0 shadow-sm">
+                          <Card.Body className="p-3">
+                            <div className="rounded-circle bg-warning bg-opacity-10 p-3 d-inline-flex mb-2">
+                              <i className="bi bi-book-half fs-3 text-warning"></i>
+                            </div>
+                            <Card.Title className="fs-6 text-body mb-0">مشاريع السرد</Card.Title>
+                          </Card.Body>
+                        </Card>
+                      </Link>
+                    </Col>
+                    <Col xs={6} md={3}>
                       <Link to="/competitions" className="text-decoration-none">
                         <Card className="text-center h-100 border-0 shadow-sm">
                           <Card.Body className="p-3">

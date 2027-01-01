@@ -651,7 +651,7 @@ const Navbar = () => {
                     <NavDropdown
                       title={<><i className="bi bi-three-dots me-2"></i>{t('more')}</>}
                       id="more-dropdown"
-                      className={`${['/schedule', '/review', '/competitions', '/settings', '/notifications', '/contact'].includes(location.pathname) ? 'nav-item-active' : ''}`}
+                      className={`${['/schedule', '/review', '/competitions', '/sard-projects', '/settings', '/notifications', '/contact'].includes(location.pathname) ? 'nav-item-active' : ''}`}
                       menuVariant="dark"
                     >
                 {(!isAuthenticated || effectiveRole !== 'student') && (
@@ -680,6 +680,21 @@ const Navbar = () => {
                     <div className="d-flex align-items-center">
                       <i className="bi bi-journal-check me-2 text-success"></i>
                       <span className="dropdown-item-text">{t('nav.review')}</span>
+                    </div>
+                  </NavDropdown.Item>
+                )}
+
+                {isAuthenticated && (effectiveRole === 'admin' || effectiveRole === 'teacher') && (
+                  <NavDropdown.Item
+                    as={Link}
+                    to="/sard-projects"
+                    active={location.pathname === '/sard-projects'}
+                    onClick={(e) => handleProtectedLink(e, '/sard-projects')}
+                    className="dropdown-item-custom"
+                  >
+                    <div className="d-flex align-items-center">
+                      <i className="bi bi-book-half me-2 text-warning"></i>
+                      <span className="dropdown-item-text">مشاريع السرد</span>
                     </div>
                   </NavDropdown.Item>
                 )}

@@ -163,6 +163,47 @@ export const deleteStudentCascade = async (id) => {
   await batch.commit();
 };
 
+/**
+ * Removes a user's student record and studentDetails doc cleanly when their profile
+ * is transferred to Teacher or Admin (preserving their archived profile on users/{uid}).
+ */
+export const deleteStudentRecordOnly = async (studentId) => {
+  if (!studentId) return;
+  const idStr = String(studentId);
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'students', idStr));
+  batch.delete(doc(db, 'studentDetails', idStr));
+  await batch.commit();
+};
+
+/**
+ * Unassigns any students currently linked to a teacher who is changing roles.
+ */
+export const unassignTeacherStudents = async (teacherId) => {
+  if (!teacherId) return;
+  const tid = String(teacherId);
+  const studentsSnap = await getDocs(collection(db, 'students'));
+  const batch = writeBatch(db);
+  let hasUpdates = false;
+  const now = new Date().toISOString();
+
+  studentsSnap.docs.forEach((d) => {
+    const data = d.data();
+    if (String(data.teacherId || '') === tid) {
+      batch.set(
+        d.ref,
+        { teacherId: '', teacherName: '', updatedAt: now },
+        { merge: true }
+      );
+      hasUpdates = true;
+    }
+  });
+
+  if (hasUpdates) {
+    await batch.commit();
+  }
+};
+
 // ---------------- Student Details (sub-records per student) ----------------
 
 export const getStudentDetails = async (studentId) => {
@@ -217,7 +258,9 @@ export const deleteReview = async (id) => {
 
 export const getCompetitions = async () => {
   const snap = await getDocs(collection(db, 'competitions'));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((item) => item.recordType !== 'sard_project');
 };
 
 export const saveCompetition = async (competition) => {
@@ -228,6 +271,31 @@ export const saveCompetition = async (competition) => {
 };
 
 export const deleteCompetition = async (id) => {
+  await deleteDoc(doc(db, 'competitions', String(id)));
+};
+
+// ---------------- Sard Projects (مشاريع السرد — stored in competitions with recordType='sard_project') ----------------
+
+export const getSardProjects = async () => {
+  const snap = await getDocs(collection(db, 'competitions'));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((item) => item.recordType === 'sard_project')
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+};
+
+export const saveSardProject = async (project) => {
+  const docId = String(project.id || `sard-${Date.now()}`);
+  const payload = sanitizeForFirestore({
+    ...project,
+    id: docId,
+    recordType: 'sard_project',
+  });
+  await setDoc(doc(db, 'competitions', docId), payload, { merge: true });
+  return payload;
+};
+
+export const deleteSardProject = async (id) => {
   await deleteDoc(doc(db, 'competitions', String(id)));
 };
 
